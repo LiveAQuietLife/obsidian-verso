@@ -1469,3 +1469,10 @@
   width: auto;
   max-width: 100%;
 }
+
+/* Paused (v1.5.1): the same neutral register as not-started and off-pace.
+   Nothing's wrong; the book is set aside until it's resumed. */
+.verso-badge-paused {
+  background-color: var(--background-modifier-border);
+  color: var(--text-muted);
+}

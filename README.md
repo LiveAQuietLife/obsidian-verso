@@ -53,6 +53,9 @@ Set your default reading days globally (every day, weekdays only, or custom), th
 ### Days off
 Going on a trip? Mark the dates, for all books or just one, and Verso schedules no reading on them. You choose whether finish dates stay put (a few more pages on the other days) or move later by the days lost, and Verso shows what each choice does before you save. If you find time to read on a day off anyway, click **Log reading** on the book's card and it counts.
 
+### Pause a book
+Had to return a library loan, or set a book aside with no idea when you'll have it again? Choose **Pause** on the book's page. It stays on your dashboard with a "Paused" badge as a reminder, nothing counts as missed, and it's left out of "On track". **Resume** asks for a new finish date and spreads your remaining pages from today.
+
 ### Fill in a book from a note
 Keep book notes in your vault? In Add book, choose **Fill in from a note…** and Verso copies the title, author, page count and location from the note's properties. You pick which property names it reads in Settings.
 

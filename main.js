@@ -214,6 +214,10 @@ function createBook(data = {}) {
     // none. One of settings.locations, kept in step when a location is
     // renamed or deleted. (v1.5.0)
     location: data.location || '',
+    // The day the reader paused an active book (e.g. a library loan went
+    // back), or null. A paused book stays active but has no schedule until
+    // it's resumed. See pauseBook(). (v1.5.1)
+    pausedDate: data.pausedDate || null,
     dateAdded: new Date().toISOString()
   };
 }
@@ -498,6 +502,10 @@ function getBookStatus(book, chunks, readingDays) {
   // while archived, so running the math below would report days missed
   // while the book was set aside. (v1.3.2)
   if (book.status === 'archived') return 'archived';
+  // Paused: no schedule, so nothing is missed or due until it's resumed.
+  // Checked before off-pace so a finish date that passes while paused
+  // doesn't matter. (v1.5.1)
+  if (book.pausedDate) return 'paused';
 
   const today = versoToday();
   if (book.startDate && book.startDate > today) return 'not-started';
@@ -561,6 +569,7 @@ function versoBadgeLabelForStatus(status) {
   if (status === 'complete') return 'Completed';
   if (status === 'not-started') return 'Not started';
   if (status === 'archived') return 'Archived';
+  if (status === 'paused') return 'Paused';
   return status;
 }
 
@@ -573,6 +582,7 @@ function versoBadgeClassForStatus(status) {
   if (status === 'complete') return 'verso-badge-complete';
   if (status === 'not-started') return 'verso-badge-not-started';
   if (status === 'archived') return 'verso-badge-planned';
+  if (status === 'paused') return 'verso-badge-paused';
   return '';
 }
 
@@ -583,6 +593,7 @@ function versoBarClassForStatus(status) {
   if (status === 'off-pace') return 'verso-bar-off-pace';
   if (status === 'planned') return 'verso-bar-planned';
   if (status === 'complete') return 'verso-bar-complete';
+  if (status === 'paused') return 'verso-bar-planned';
   // 'not-started' intentionally omitted: the progress bar row this class
   // would apply to is gated by `if (progress)` at its only call site, and
   // progress is null precisely when a book is not-started — this branch
@@ -1298,6 +1309,24 @@ function recalculateSchedule(book, existingChunks, readingDays) {
   const completeChunks = existingChunks.filter(c => c.status === 'complete');
   const upcomingChunks = existingChunks.filter(c => c.status === 'upcoming');
   const alreadyMissedChunks = existingChunks.filter(c => c.status === 'missed');
+
+  // PAUSED (v1.5.1): the book has no schedule until it's resumed. Readings
+  // dated before the pause that went unread become missed, as usual (kept
+  // as history; resuming starts a new attempt, so they stop counting).
+  // Every reading from the pause date on is dropped, and nothing new is
+  // generated. Idempotent.
+  if (book.pausedDate) {
+    const lastPageRead = completeChunks.length > 0
+      ? Math.max(...completeChunks.map(c => c.pagesEnd))
+      : 0;
+    const missedChunks = [
+      ...alreadyMissedChunks,
+      ...upcomingChunks
+        .filter(c => c.scheduledDate < book.pausedDate && c.scheduledDate < today)
+        .map(c => ({ ...c, status: 'missed' }))
+    ].filter(c => c.pagesEnd > lastPageRead);
+    return [...completeChunks, ...missedChunks];
+  }
 
   // OFF-PACE FREEZE (see Verso future-works §1.1–§1.4): once the target finish
   // date has no reading day left before it, there is no sane way to
@@ -2179,6 +2208,9 @@ class VersoPlugin extends Plugin {
     if (newTargetFinishDate && restoredStatus === 'active') {
       updates.targetFinishDate = newTargetFinishDate;
       updates.reactivatedDate = versoToday();
+      // A new finish date is a fresh start, so a book that was paused
+      // before it was archived comes back resumed. (v1.5.1)
+      updates.pausedDate = null;
     }
     const restored = await this.updateBook(id, updates);
     await this.recalculateBook(id);
@@ -2195,6 +2227,49 @@ class VersoPlugin extends Plugin {
 
   getArchivedBooks() {
     return this.settings.books.filter(b => b.status === 'archived');
+  }
+
+  // ── Pause and resume (v1.5.1) ───────────────────────────────
+  //
+  // For a book set aside with no idea when it'll be back, e.g. a library
+  // loan that had to be returned. Days off need an end date; a pause
+  // doesn't. The book stays active, so it stays on the dashboard as a
+  // reminder, but it has no readings, nothing is missed, and it doesn't
+  // count against "On track". Resuming asks for a new finish date and
+  // starts a new attempt, like restoring from the archive.
+
+  // Only a book whose schedule has begun. One that hasn't started can just
+  // have its start date moved.
+  canPauseBook(book) {
+    return !!book && book.status === 'active' && !book.pausedDate && this.hasBookStarted(book);
+  }
+
+  async pauseBook(id) {
+    const book = this.getBook(id);
+    if (!this.canPauseBook(book)) return book;
+    await this.updateBook(id, { pausedDate: versoToday() });
+    this.recalculateBookInMemory(id);
+    await this.saveSettings();
+    this.refreshAllViews();
+    return this.getBook(id);
+  }
+
+  // Stamps today as reactivatedDate, so readings missed before the pause
+  // are kept as history but don't count against status or pace (see
+  // isChunkFromCurrentAttempt), and spreads the remaining pages from today
+  // to the new finish date.
+  async resumeBook(id, newTargetFinishDate) {
+    const book = this.getBook(id);
+    if (!book || !book.pausedDate || !newTargetFinishDate) return book;
+    await this.updateBook(id, {
+      pausedDate: null,
+      targetFinishDate: newTargetFinishDate,
+      reactivatedDate: versoToday()
+    });
+    this.recalculateBookInMemory(id);
+    await this.saveSettings();
+    this.refreshAllViews();
+    return this.getBook(id);
   }
 
   // Promote a planned (or otherwise schedule-less) book to active: set its
@@ -2338,7 +2413,9 @@ class VersoPlugin extends Plugin {
 
   // Active books a days-off range would apply to: one book, or all.
   daysOffBooks(bookId) {
-    return this.settings.books.filter(b => b.status === 'active' && (!bookId || b.id === bookId));
+    // Paused books have no schedule to adjust; resuming sets a new finish
+    // date anyway. (v1.5.1)
+    return this.settings.books.filter(b => b.status === 'active' && !b.pausedDate && (!bookId || b.id === bookId));
   }
 
   // What adding a range would do to each affected book, without changing
@@ -2421,7 +2498,12 @@ class VersoPlugin extends Plugin {
     const today = versoToday();
     const list = [];
     (this.settings.daysOff || []).forEach(r => list.push({ range: r, book: null }));
-    this.settings.books.forEach(b => (b.daysOff || []).forEach(r => list.push({ range: r, book: b })));
+    // Only active books' own days off. An archived (or finished) book's
+    // range stayed on the dashboard until it ended. It's kept on the book,
+    // so it's back if the book is restored. (v1.5.1)
+    this.settings.books
+      .filter(b => b.status === 'active')
+      .forEach(b => (b.daysOff || []).forEach(r => list.push({ range: r, book: b })));
     return list
       .filter(x => x.range.end >= today && (!bookId || !x.book || x.book.id === bookId))
       .sort((a, b) => a.range.start.localeCompare(b.range.start));
@@ -2694,7 +2776,7 @@ async markChunkComplete(chunkId, actualEnd = null) {
   // Returns null when the book has nothing left to read.
   extraReadingFor(bookId) {
     const book = this.getBook(bookId);
-    if (!book || book.status !== 'active') return null;
+    if (!book || book.status !== 'active' || book.pausedDate) return null;
     const chunks = this.getChunksForBook(bookId);
     const pagesRead = chunks
       .filter(c => c.status === 'complete')
@@ -2930,7 +3012,8 @@ async markChunkComplete(chunkId, actualEnd = null) {
     // Archived books: real progress, but no pace, missed days, or catch-up
     // line (see getBookStatus). Checked before off-pace so an archived book
     // past its old finish date doesn't read "Target was ...". (v1.3.2)
-    if (book.status === 'archived') {
+    // Paused books (v1.5.1) are the same: real progress, no pace.
+    if (book.status === 'archived' || (book.status === 'active' && book.pausedDate)) {
       return {
         bookId,
         totalPages: book.totalPages,
@@ -2940,7 +3023,7 @@ async markChunkComplete(chunkId, actualEnd = null) {
         chunksComplete: completedChunks.length,
         missedDaysCount: 0,
         missedPages: 0,
-        status: 'archived',
+        status: book.status === 'archived' ? 'archived' : 'paused',
         nextDueDate: null,
         paceNeeded: 0
       };
@@ -3188,7 +3271,7 @@ class VersoDashboardView extends ItemView {
   // date — a quietly at-risk book is more urgent information than a calmer
   // one due sooner. on-track sits above not-started: real progress
   // outranks "hasn't begun."
-  static STATUS_PRIORITY = { 'off-pace': 0, 'at-risk': 1, 'behind': 2, 'on-track': 3, 'not-started': 4 };
+  static STATUS_PRIORITY = { 'off-pace': 0, 'at-risk': 1, 'behind': 2, 'on-track': 3, 'not-started': 4, 'paused': 5 };
 
   renderDashboardBookCards(container) {
     container.empty();
@@ -3334,9 +3417,25 @@ class VersoDashboardView extends ItemView {
       const onTrackNothingDueToday =
         progress.status === 'on-track' && progress.nextDueDate && progress.nextDueDate !== today;
 
+      // Paused: say since when, and offer Resume right here, so the card
+      // works as a reminder to pick the book up again. (v1.5.1)
+      if (progress.status === 'paused') {
+        const noteEl = info.createDiv({
+          text: `Paused since ${this.formatDate(book.pausedDate)} · `,
+          cls: 'verso-progress-no-reading'
+        });
+        const resumeLink = noteEl.createEl('a', { text: 'Resume', cls: 'verso-log-reading-link' });
+        versoMakeLinkAccessible(resumeLink);
+        resumeLink.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          versoResumeBook(this.app, this.plugin, book, () => this.render());
+        });
+      }
+
       // No reading today: say why, so a missing checkbox isn't a mystery.
       // (v1.4.0)
-      if (chunksForBook.length === 0 && progress.status !== 'not-started' && progress.status !== 'off-pace') {
+      if (chunksForBook.length === 0 && progress.status !== 'not-started' && progress.status !== 'off-pace' && progress.status !== 'paused') {
         let note = versoNoReadingTodayReason(this.plugin.getReadingDaysFor(book), new Date());
         if (progress.nextDueDate && !onTrackNothingDueToday) {
           note += ` · next reading ${this.formatDate(progress.nextDueDate)}`;
@@ -3452,10 +3551,14 @@ class VersoDashboardView extends ItemView {
         : null
     );
 
+    // Paused books are active but have no pace, so they're left out of
+    // "On track" and noted under it. (v1.5.1)
+    const scheduled = stats.booksActive - stats.pausedCount;
     this.renderStatCard(
       grid,
       'On track',
-      stats.booksActive > 0 ? `${stats.onTrackCount} / ${stats.booksActive}` : '—'
+      scheduled > 0 ? `${stats.onTrackCount} / ${scheduled}` : '—',
+      stats.pausedCount > 0 ? `${stats.pausedCount} paused` : null
     );
 
     this.renderStatCard(
@@ -3520,8 +3623,11 @@ class VersoDashboardView extends ItemView {
       return new Date(b.dateCompleted).getFullYear() === currentYear;
     }).length;
 
+    const pausedCount = activeBooks.filter(b => b.pausedDate).length;
+
     return {
       booksActive: activeBooks.length,
+      pausedCount,
       pagesToday,
       booksToday,
       onTrackCount,
@@ -4003,6 +4109,11 @@ class VersoBookView extends ItemView {
           cls: 'verso-progress-catchup',
           text: `Target was ${versoFormatDate(book.targetFinishDate)} · no schedule until a new date is set`
         });
+      } else if (progress.status === 'paused') {
+        info.createDiv({
+          cls: 'verso-progress-catchup',
+          text: `Paused since ${versoFormatDate(book.pausedDate)} · no schedule until you resume`
+        });
       }
     }
   }
@@ -4016,7 +4127,10 @@ class VersoBookView extends ItemView {
     const collectionTerm = versoCollectionTerm(this.plugin.settings);
     versoAddSummaryRow(table, versoCapitalize(versoCollectionTermSingular(this.plugin.settings)), collection ? collection.name : '—');
     versoAddSummaryRow(table, 'Start date', versoFormatDate(book.startDate));
-    versoAddSummaryRow(table, 'Finish by', versoFormatDate(book.targetFinishDate));
+    versoAddSummaryRow(table, 'Finish by', book.pausedDate
+      ? `${versoFormatDate(book.targetFinishDate)} (set a new date when you resume)`
+      : versoFormatDate(book.targetFinishDate));
+    if (book.pausedDate) versoAddSummaryRow(table, 'Paused', `Since ${versoFormatDate(book.pausedDate)}`);
     versoAddSummaryRow(table, 'Reading days', this.describeReadingDays(book));
     // The next reading and its size, so the schedule can be checked
     // without the dashboard. (v1.4.2)
@@ -4110,13 +4224,43 @@ class VersoBookView extends ItemView {
       });
     }
 
-    if (book.status === 'active') {
+    if (book.status === 'active' && !book.pausedDate) {
       const daysOffBtn = actions.createEl('button', {
         text: 'Add days off',
         cls: 'verso-btn verso-btn-secondary'
       });
       daysOffBtn.addEventListener('click', () => {
         new VersoDaysOffModal(this.app, this.plugin, book.id, () => this.render()).open();
+      });
+    }
+
+    // Pause: set aside with no end date, e.g. a library loan that went
+    // back. Resume: pick a new finish date. (v1.5.1)
+    if (this.plugin.canPauseBook(book)) {
+      const pauseBtn = actions.createEl('button', {
+        text: 'Pause',
+        cls: 'verso-btn verso-btn-secondary'
+      });
+      pauseBtn.addEventListener('click', () => {
+        new VersoConfirmModal(
+          this.app,
+          `Pause "${book.title}"?`,
+          'It stays on your dashboard as a reminder, with no readings and nothing counted as missed. When you have it again, choose Resume and pick a new finish date.',
+          'Pause',
+          async () => {
+            await this.plugin.pauseBook(book.id);
+            new Notice(`"${book.title}" paused.`);
+            this.render();
+          }
+        ).open();
+      });
+    } else if (book.status === 'active' && book.pausedDate) {
+      const resumeBtn = actions.createEl('button', {
+        text: 'Resume',
+        cls: 'verso-btn verso-btn-primary'
+      });
+      resumeBtn.addEventListener('click', () => {
+        versoResumeBook(this.app, this.plugin, book, () => this.render());
       });
     }
 
@@ -5207,23 +5351,39 @@ function versoRestoreBook(app, plugin, book, onDone) {
   }
 }
 
+// Resume a paused book: ask for a new finish date (VersoRestoreModal,
+// worded for a pause), then resume. (v1.5.1)
+function versoResumeBook(app, plugin, book, onDone) {
+  new VersoRestoreModal(app, book, async (newTargetFinishDate) => {
+    await plugin.resumeBook(book.id, newTargetFinishDate);
+    new Notice(`"${book.title}" resumed.`);
+    if (onDone) onDone();
+  }, 'resume').open();
+}
+
 class VersoRestoreModal extends Modal {
-  constructor(app, book, onConfirm) {
+  // mode: 'restore' (from the archive) or 'resume' (from a pause, v1.5.1).
+  constructor(app, book, onConfirm, mode = 'restore') {
     super(app);
     this.book = book;
     this.onConfirm = onConfirm;
+    this.mode = mode;
     this.targetFinishDate = this.suggestedFinishDate();
   }
 
-  // The old finish date pushed back by however long the book was archived,
-  // so the remaining pages keep roughly the pace they had. Never in the past.
+  // The old finish date pushed back by however long the book was archived
+  // (or paused), so the remaining pages keep roughly the pace they had.
+  // Never in the past.
   suggestedFinishDate() {
     const today = versoToday();
     const old = this.book.targetFinishDate;
     if (!old) return '';
     let suggested = old;
-    if (this.book.archivedDate) {
-      const archived = versoParseLocalDate(versoLocalDateString(new Date(this.book.archivedDate)));
+    const since = this.mode === 'resume'
+      ? this.book.pausedDate
+      : (this.book.archivedDate ? versoLocalDateString(new Date(this.book.archivedDate)) : null);
+    if (since) {
+      const archived = versoParseLocalDate(since);
       const daysArchived = Math.round((versoParseLocalDate(today) - archived) / 86400000);
       if (daysArchived > 0) {
         const shifted = versoParseLocalDate(old);
@@ -5239,9 +5399,13 @@ class VersoRestoreModal extends Modal {
     contentEl.empty();
     contentEl.addClass('verso-restore-modal');
 
-    contentEl.createEl('h3', { text: `Restore "${this.book.title}"` });
+    const resume = this.mode === 'resume';
+    const setAside = resume ? 'paused' : 'archived';
+    contentEl.createEl('h3', { text: `${resume ? 'Resume' : 'Restore'} "${this.book.title}"` });
     contentEl.createEl('p', {
-      text: 'Pick a new finish date. Verso will spread your remaining pages from today to that date. Days missed while the book was archived won\u2019t count against your pace.',
+      text: resume
+        ? 'Pick a new finish date. Verso will spread your remaining pages from today to that date. Readings missed before the pause won\u2019t count against your pace.'
+        : 'Pick a new finish date. Verso will spread your remaining pages from today to that date. Days missed while the book was archived won\u2019t count against your pace.',
       cls: 'verso-confirm-body'
     });
 
@@ -5258,7 +5422,7 @@ class VersoRestoreModal extends Modal {
     if (this.book.targetFinishDate) {
       finishField.createEl('div', {
         cls: 'verso-field-desc',
-        text: `Your old finish date was ${versoFormatDate(this.book.targetFinishDate)}. The suggestion pushes it back by the time the book spent archived.`
+        text: `Your old finish date was ${versoFormatDate(this.book.targetFinishDate)}. The suggestion pushes it back by the time the book spent ${setAside}.`
       });
     }
 
@@ -5266,7 +5430,7 @@ class VersoRestoreModal extends Modal {
     const cancelBtn = buttons.createEl('button', { text: 'Cancel', cls: 'verso-btn verso-btn-text' });
     cancelBtn.addEventListener('click', () => this.close());
 
-    this.confirmBtn = buttons.createEl('button', { text: 'Restore', cls: 'verso-btn verso-btn-primary' });
+    this.confirmBtn = buttons.createEl('button', { text: resume ? 'Resume' : 'Restore', cls: 'verso-btn verso-btn-primary' });
     this.confirmBtn.addEventListener('click', async () => {
       if (this.submitted || !this.isValid()) return;
       this.submitted = true;
