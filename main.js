@@ -334,8 +334,21 @@ function createSession(data = {}) {
 // time is the expected use).
 // Appearance lives in styles.css under .verso-toast so themes and snippets
 // can override it; only the fade-out, which is behaviour, stays here.
-function versoToast(message, timeout = 4000) {
-  const el = document.body.createDiv({ cls: 'verso-toast', text: message });
+//
+// anchor (optional, v1.5.2): an element from the view or modal the toast
+// is about. The toast goes in that element's document, so it shows in
+// the same window or page. Obsidian 1.16's native interface on phones
+// draws Settings, and modals opened from a sidebar, in their own
+// document; a toast in the main document would be hidden behind them.
+// Without an anchor, the toast goes in the focused document.
+function versoDocFor(anchor) {
+  if (anchor && anchor.ownerDocument) return anchor.ownerDocument;
+  if (typeof activeDocument !== 'undefined' && activeDocument) return activeDocument;
+  return document;
+}
+
+function versoToast(message, timeout = 4000, anchor = null) {
+  const el = versoDocFor(anchor).body.createDiv({ cls: 'verso-toast', text: message });
   window.setTimeout(() => {
     el.style.opacity = '0';
     window.setTimeout(() => el.remove(), 300);
@@ -1434,15 +1447,38 @@ function recalculateSchedule(book, existingChunks, readingDays) {
 // The keyboard's top edge comes from the keyboard events Obsidian's
 // mobile app fires (keyboardHeight), falling back to visualViewport when
 // those aren't available.
+//
+// Which document (v1.5.2): Obsidian 1.16's native interface on phones
+// draws some modals in a document of their own (e.g. one opened from the
+// Today sidebar). Watching only the main document would miss focus in
+// them. So every Verso modal also reports focus from its own element
+// (VersoModal below; listeners on the element go wherever it's drawn),
+// and the avoider measures in that field's own document and window. On
+// earlier versions that is always the main document, so nothing changes.
 class VersoKeyboardAvoider {
   constructor(plugin) {
     this.plugin = plugin;
     this.keyboardHeight = 0;
     this.shiftedModal = null;
+    // The document that last had focus in a field (main one by default).
+    this.doc = document;
+    this.watchedWindows = new WeakSet();
     this.update = this.update.bind(this);
   }
 
   start() {
+    this.watchWindow(window);
+    this.plugin.registerDomEvent(document, 'focusin', (e) => this.onFocus(e));
+    this.plugin.registerDomEvent(document, 'focusout', (e) => this.onFocus(e));
+    this.plugin.register(() => this.reset());
+    versoKeyboardAvoider = this;
+    this.plugin.register(() => { if (versoKeyboardAvoider === this) versoKeyboardAvoider = null; });
+  }
+
+  // Keyboard and viewport events for one window, once each.
+  watchWindow(win) {
+    if (!win || this.watchedWindows.has(win)) return;
+    this.watchedWindows.add(win);
     const plugin = this.plugin;
     const onShow = (e) => {
       const h = e && (e.keyboardHeight || (e.detail && e.detail.keyboardHeight));
@@ -1453,14 +1489,29 @@ class VersoKeyboardAvoider {
       this.keyboardHeight = 0;
       this.reset();
     };
-    ['keyboardWillShow', 'keyboardDidShow'].forEach(name => plugin.registerDomEvent(window, name, onShow));
-    ['keyboardWillHide', 'keyboardDidHide'].forEach(name => plugin.registerDomEvent(window, name, onHide));
-    plugin.registerDomEvent(document, 'focusin', () => this.scheduleUpdate());
-    plugin.registerDomEvent(document, 'focusout', () => this.scheduleUpdate());
-    if (window.visualViewport) {
-      plugin.registerDomEvent(window.visualViewport, 'resize', () => this.scheduleUpdate());
+    ['keyboardWillShow', 'keyboardDidShow'].forEach(name => plugin.registerDomEvent(win, name, onShow));
+    ['keyboardWillHide', 'keyboardDidHide'].forEach(name => plugin.registerDomEvent(win, name, onHide));
+    if (win.visualViewport) {
+      plugin.registerDomEvent(win.visualViewport, 'resize', () => this.scheduleUpdate());
     }
-    plugin.register(() => this.reset());
+  }
+
+  // Focus moved, in whatever document it happened in.
+  onFocus(e) {
+    const doc = e && e.target && e.target.ownerDocument;
+    if (doc) {
+      this.doc = doc;
+      this.watchWindow(doc.defaultView);
+    }
+    this.scheduleUpdate();
+  }
+
+  // Called by every Verso modal when it opens (VersoModal.open).
+  watchModal(containerEl) {
+    if (!containerEl || containerEl._versoKeyboardWatched) return;
+    containerEl._versoKeyboardWatched = true;
+    containerEl.addEventListener('focusin', (e) => this.onFocus(e));
+    containerEl.addEventListener('focusout', (e) => this.onFocus(e));
   }
 
   // The keyboard animates in, so measure again shortly after.
@@ -1470,15 +1521,17 @@ class VersoKeyboardAvoider {
   }
 
   // Bottom edge of the area the keyboard leaves visible, in client pixels.
-  visibleBottom() {
-    const fromEvent = this.keyboardHeight > 0 ? window.innerHeight - this.keyboardHeight : Infinity;
-    const vv = window.visualViewport;
+  visibleBottom(win) {
+    const fromEvent = this.keyboardHeight > 0 ? win.innerHeight - this.keyboardHeight : Infinity;
+    const vv = win.visualViewport;
     const fromViewport = vv ? vv.offsetTop + vv.height : Infinity;
-    return Math.min(fromEvent, fromViewport, window.innerHeight);
+    return Math.min(fromEvent, fromViewport, win.innerHeight);
   }
 
   update() {
-    const el = document.activeElement;
+    const doc = this.doc || document;
+    const win = doc.defaultView || window;
+    const el = doc.activeElement;
     const isField = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT');
     const modal = isField ? el.closest('.modal') : null;
     if (!modal || !modal.querySelector('[class*="verso-"]')) {
@@ -1492,7 +1545,7 @@ class VersoKeyboardAvoider {
     const fieldBottom = el.getBoundingClientRect().bottom + current;
     const modalTop = modal.getBoundingClientRect().top + current;
     const margin = 16;
-    const overlap = fieldBottom + margin - this.visibleBottom();
+    const overlap = fieldBottom + margin - this.visibleBottom(win);
     // Never push the top of the modal off the screen.
     const topLimit = Math.max(0, modalTop - margin);
     const shift = Math.max(0, Math.min(overlap, topLimit));
@@ -1514,6 +1567,18 @@ class VersoKeyboardAvoider {
     modal.style.transform = '';
     modal._versoShift = 0;
     this.shiftedModal = null;
+  }
+}
+
+// The running avoider, or null on desktop (it only starts on mobile).
+let versoKeyboardAvoider = null;
+
+// Base for Verso's own modals (v1.5.2). Lets the keyboard avoider hear
+// focus in the modal wherever Obsidian draws it (see VersoKeyboardAvoider).
+class VersoModal extends Modal {
+  open() {
+    super.open();
+    if (versoKeyboardAvoider) versoKeyboardAvoider.watchModal(this.containerEl);
   }
 }
 
@@ -3940,11 +4005,12 @@ function versoConfirmUnmark(app, plugin, chunk, onDone, todayRow = null) {
   if (book && book.status === 'complete') {
     body += ` "${book.title}" will no longer be marked finished.`;
   }
-  new VersoConfirmModal(app, title, body, button, async () => {
+  const confirm = new VersoConfirmModal(app, title, body, button, async () => {
     await plugin.unmarkChunkComplete(chunk.id);
-    versoToast(toast);
+    versoToast(toast, undefined, confirm.containerEl);
     if (onDone) onDone();
-  }).open();
+  });
+  confirm.open();
 }
 
 
@@ -4750,7 +4816,7 @@ class VersoLibraryView extends ItemView {
 // Generic yes/no confirmation modal used for destructive-ish actions like
 // archiving.
 
-class VersoConfirmModal extends Modal {
+class VersoConfirmModal extends VersoModal {
   constructor(app, title, body, confirmLabel, onConfirm, confirmVariant) {
     super(app);
     this.titleText = title;
@@ -4796,7 +4862,7 @@ class VersoConfirmModal extends Modal {
 // Fully re-editable in 'edit' mode: switching between a preset and "Other"
 // custom text is allowed in either direction.
 
-class VersoArchiveModal extends Modal {
+class VersoArchiveModal extends VersoModal {
   constructor(app, plugin, book, mode, onDone) {
     super(app);
     this.plugin = plugin;
@@ -4976,7 +5042,7 @@ function versoNoReadingTodayReason(readingDays, date) {
 
 // Lists the days off still to come, with remove buttons, and opens the add
 // form. Reached from the dashboard. (v1.4.0)
-class VersoDaysOffListModal extends Modal {
+class VersoDaysOffListModal extends VersoModal {
   constructor(app, plugin, onDone) {
     super(app);
     this.plugin = plugin;
@@ -5030,7 +5096,7 @@ class VersoDaysOffListModal extends Modal {
   }
 }
 
-class VersoDaysOffModal extends Modal {
+class VersoDaysOffModal extends VersoModal {
   constructor(app, plugin, bookId, onDone) {
     super(app);
     this.plugin = plugin;
@@ -5191,7 +5257,7 @@ class VersoDaysOffModal extends Modal {
 // existing targetFinishDate if one was set at add-time (e.g. a syllabus due
 // date), and defaults the start date to today.
 
-class VersoActivateModal extends Modal {
+class VersoActivateModal extends VersoModal {
   constructor(app, plugin, book, onActivated) {
     super(app);
     this.plugin = plugin;
@@ -5361,7 +5427,7 @@ function versoResumeBook(app, plugin, book, onDone) {
   }, 'resume').open();
 }
 
-class VersoRestoreModal extends Modal {
+class VersoRestoreModal extends VersoModal {
   // mode: 'restore' (from the archive) or 'resume' (from a pause, v1.5.1).
   constructor(app, book, onConfirm, mode = 'restore') {
     super(app);
@@ -5483,7 +5549,7 @@ class VersoRestoreModal extends Modal {
 //
 // Completed and archived books have no edit path here by design.
 
-class VersoEditBookModal extends Modal {
+class VersoEditBookModal extends VersoModal {
   constructor(app, plugin, book, onUpdated) {
     super(app);
     this.plugin = plugin;
@@ -6148,7 +6214,7 @@ class VersoEditBookModal extends Modal {
 // CAPTURE + MESSAGE only. The data work (mutate pagesEnd, record
 // scheduledPagesEnd, recalc) happens in markChunkComplete via onConfirm —
 // wired in the next piece.
-class VersoPagesReadModal extends Modal {
+class VersoPagesReadModal extends VersoModal {
   // options.extra: logging a reading on a day with nothing scheduled
   // (see extraReadingFor). Changes only the wording. (v1.4.0)
   constructor(app, plugin, chunk, book, onConfirm, options = {}) {
@@ -6353,7 +6419,7 @@ class VersoPagesReadModal extends Modal {
   // completion, never two stacked back to back.
   fireMessage(actualEnd) {
     if (this.restOfToday && actualEnd === this.scheduledEnd) {
-      versoToast('All done for today. Nice.');
+      versoToast('All done for today. Nice.', undefined, this.containerEl);
       return;
     }
     // Reading more or less than planned changes the readings ahead, so
@@ -6362,7 +6428,7 @@ class VersoPagesReadModal extends Modal {
     const nextText = next ? ` ${versoNextReadingText(next, this.book)}.` : '';
     if (this.extra) {
       const n = actualEnd - this.chunk.pagesStart + 1;
-      versoToast(`Logged ${n} page${n === 1 ? '' : 's'}.${nextText || ' Your next readings get a little lighter.'}`, nextText ? 6000 : undefined);
+      versoToast(`Logged ${n} page${n === 1 ? '' : 's'}.${nextText || ' Your next readings get a little lighter.'}`, nextText ? 6000 : undefined, this.containerEl);
       return;
     }
     const scheduled = this.scheduledEnd;
@@ -6371,14 +6437,14 @@ class VersoPagesReadModal extends Modal {
 
     if (actualEnd < scheduled) {
       const behind = scheduled - actualEnd;
-      versoToast(`No worries — we'll spread the remaining ${behind} page${behind === 1 ? '' : 's'} across your upcoming reading days.${nextText}`, nextText ? 6000 : undefined);
+      versoToast(`No worries — we'll spread the remaining ${behind} page${behind === 1 ? '' : 's'} across your upcoming reading days.${nextText}`, nextText ? 6000 : undefined, this.containerEl);
     } else if (actualEnd > scheduled) {
       const ahead = actualEnd - scheduled;
-      versoToast(`You read ${ahead} page${ahead === 1 ? '' : 's'} ahead. Nice!${nextText}`, nextText ? 6000 : undefined);
+      versoToast(`You read ${ahead} page${ahead === 1 ? '' : 's'} ahead. Nice!${nextText}`, nextText ? 6000 : undefined, this.containerEl);
     } else if (allDoneToday) {
-      versoToast('All done for today. Nice.');
+      versoToast('All done for today. Nice.', undefined, this.containerEl);
     } else {
-      versoToast('Marked read.');
+      versoToast('Marked read.', undefined, this.containerEl);
     }
   }
 
@@ -6496,7 +6562,7 @@ function versoPickCompleteQuote(plugin, totalPages) {
   return quote;
 }
 
-class VersoBookCompleteModal extends Modal {
+class VersoBookCompleteModal extends VersoModal {
   constructor(app, plugin, bookId) {
     super(app);
     this.plugin = plugin;
@@ -6640,7 +6706,7 @@ const ADD_BOOK_STEPS = [
   { key: 'confirm', label: 'Confirm' }
 ];
 
-class AddBookModal extends Modal {
+class AddBookModal extends VersoModal {
 
   constructor(app, plugin, onSave) {
     super(app);
