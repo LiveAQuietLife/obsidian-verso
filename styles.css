@@ -1138,7 +1138,7 @@ button.verso-theme-option-selected:hover {
 
 .verso-dashboard-card-chunk-row .verso-today-checkbox {
   cursor: pointer;
-  transition: border-color 0.1s ease, background-color 0.1s ease;
+  transition: border-color var(--verso-speed, 0.1s) ease, background-color var(--verso-speed, 0.1s) ease;
 }
 
 .verso-dashboard-card-chunk-row .verso-today-checkbox:hover {
@@ -1278,7 +1278,7 @@ button.verso-theme-option-selected:hover {
   font-size: 0.85em;
   cursor: pointer;
   text-decoration: none;
-  transition: background-color 0.1s ease, color 0.1s ease, border-color 0.1s ease;
+  transition: background-color var(--verso-speed, 0.1s) ease, color var(--verso-speed, 0.1s) ease, border-color var(--verso-speed, 0.1s) ease;
 }
 
 .verso-book-back-link:hover {
@@ -1379,7 +1379,7 @@ button.verso-theme-option-selected:hover {
   cursor: pointer;
   border-radius: var(--radius-s) var(--radius-s) 2px 2px;
   background-color: transparent;
-  transition: background-color 0.1s ease, color 0.1s ease;
+  transition: background-color var(--verso-speed, 0.1s) ease, color var(--verso-speed, 0.1s) ease;
 }
 
 .verso-library-tab:hover {
@@ -1556,7 +1556,7 @@ button.verso-theme-option-selected:hover {
    Preview rows (tomorrow) aren't clickable, so they're left out. (v1.3.2) */
 .verso-today-sidebar-row:not(.verso-today-sidebar-row-preview) .verso-today-checkbox {
   cursor: pointer;
-  transition: border-color 0.1s ease, background-color 0.1s ease;
+  transition: border-color var(--verso-speed, 0.1s) ease, background-color var(--verso-speed, 0.1s) ease;
 }
 
 .verso-today-sidebar-row:not(.verso-today-sidebar-row-preview) .verso-today-checkbox:hover {
@@ -1694,7 +1694,7 @@ button.verso-theme-option-selected:hover {
   color: var(--verso-on-accent);
   text-align: center;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
-  transition: opacity 0.3s ease;
+  transition: opacity var(--verso-speed-slow, 0.3s) ease;
   /* Never block clicks on whatever sits underneath it. (v1.3.2) */
   pointer-events: none;
 }
@@ -1937,7 +1937,7 @@ button.verso-theme-option-selected:hover {
   white-space: nowrap;
   text-decoration: none;
   cursor: pointer;
-  transition: background-color 0.1s ease, border-color 0.1s ease;
+  transition: background-color var(--verso-speed, 0.1s) ease, border-color var(--verso-speed, 0.1s) ease;
 }
 
 .verso-pill:hover {
@@ -2093,7 +2093,7 @@ button.verso-theme-option-selected:hover {
   flex-direction: column;
   gap: 10px;
   background-color: var(--verso-card);
-  transition: border-color 0.1s ease;
+  transition: border-color var(--verso-speed, 0.1s) ease;
 }
 
 .verso-book-card.verso-progress-card-clickable:hover {
@@ -2184,7 +2184,7 @@ button.verso-theme-option-selected:hover {
 .verso-band .verso-today-checkbox {
   cursor: pointer;
   background-color: var(--verso-card);
-  transition: border-color 0.1s ease, background-color 0.1s ease;
+  transition: border-color var(--verso-speed, 0.1s) ease, background-color var(--verso-speed, 0.1s) ease;
 }
 
 .verso-band .verso-today-checkbox:hover {
@@ -2633,10 +2633,10 @@ button.verso-theme-option-selected:hover {
 /* ─── Reduced motion (v1.6.0) ──────────────────────────────── */
 
 @media (prefers-reduced-motion: reduce) {
-  [class*="verso-"],
-  [class*="verso-"]::before,
-  [class*="verso-"]::after {
-    transition: none !important;
-    animation: none !important;
+  /* Every Verso transition reads its length from these, so setting them
+   * to zero turns the motion off with no forced override (2026-12-28). */
+  body {
+    --verso-speed: 0s;
+    --verso-speed-slow: 0s;
   }
 }
