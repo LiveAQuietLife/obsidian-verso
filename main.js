@@ -90,6 +90,12 @@ const DEFAULT_SETTINGS = {
   // ── Onboarding ──────────────────────────────────────────────
   onboardingComplete: false,
 
+  // ── Appearance (v1.6.0) ─────────────────────────────────────
+  // theme: a key of VERSO_THEMES. themeCoverColors: show books in the
+  // theme's cover colors (the stored coverColor never changes).
+  theme: 'obsidian',
+  themeCoverColors: true,
+
   // ── Vocabulary ──────────────────────────────────────────────
   // Options: 'projects', 'lists', 'shelves', 'custom'
   // For 'custom', collectionTermCustom holds the SINGULAR form and
@@ -129,6 +135,8 @@ const DEFAULT_SETTINGS = {
   importAuthorProperty: 'author',
   importPagesProperty: 'pages',
   importLocationProperty: 'location',
+  // The cover picture (v1.6.0): a wikilink, vault path or web address.
+  importCoverProperty: 'cover',
 
   // ── Days off (v1.4.0) ───────────────────────────────────────
   // Date ranges with no reading, for every book: [{ id, start, end, label }].
@@ -185,6 +193,10 @@ function createBook(data = {}) {
     totalPages: data.totalPages || 0,
     totalChapters: data.totalChapters || 0,
     coverColor: data.coverColor || '#B5D4F4',
+    // A cover picture from the note the book was imported from (v1.6.0):
+    // a vault path or a web address, '' for none. The color stays as the
+    // fallback and still tints the band, bar and spines.
+    coverImage: data.coverImage || '',
     isbn: data.isbn || '',
     publisher: data.publisher || '',
     year: data.year || '',
@@ -347,8 +359,104 @@ function versoDocFor(anchor) {
   return document;
 }
 
+// ─── Appearance (v1.6.0) ────────────────────────────────────────────────────
+//
+// Verso's views, modals and toasts carry .verso-themed and data-verso-theme,
+// and styles.css sets the --verso-* color tokens per theme. versoTheme is
+// set from the settings when they load or change.
+// The color sets themselves live in styles.css. Each theme keeps one look
+// whatever Obsidian's light or dark mode; Follow Obsidian follows it.
+const VERSO_THEMES = {
+  obsidian: { name: 'Follow Obsidian', desc: 'Your Obsidian theme and accent' },
+  paper: { name: 'Paper', desc: 'Warm cream, for daytime' },
+  library: { name: 'Library', desc: 'Walnut shelves, leather, brass' },
+  ink: { name: 'Ink', desc: 'Midnight blue, for night reading' },
+  evergreen: { name: 'Evergreen', desc: 'Forest green, cloth and gold' }
+};
+
+// Each theme's cover colors, slot for slot with COVER_COLORS (blue, teal,
+// purple, coral, pink, amber, green, gray). Follow Obsidian has none: it
+// shows the stored colors.
+const VERSO_THEME_COVERS = {
+  paper: ['#9dbcd9', '#8fcfb8', '#a9a2dc', '#e48f72', '#df8ea9', '#e9bb6a', '#8fb85a', '#cbc6b8'],
+  library: ['#34507a', '#2f6f6c', '#6e4a72', '#a5542e', '#8e3b3b', '#b88a2e', '#3f6b4a', '#6b6a63'],
+  ink: ['#4a6fa5', '#3e8a8a', '#7b6bb0', '#b0624a', '#a85a7e', '#c49a45', '#5f8f4a', '#6b7480'],
+  evergreen: ['#3c5f7a', '#2f6b55', '#6a5a85', '#9a4a3a', '#8a6a3a', '#b0903e', '#5b8a4a', '#7a7f72']
+};
+
+// The theme in use right now, and whether
+// books show in its cover colors. Set by VersoPlugin.applyTheme().
+let versoTheme = 'obsidian';
+let versoThemeCovers = true;
+
+// The theme the settings choose (Follow Obsidian if it's missing or unknown).
+function versoChosenTheme(settings) {
+  return VERSO_THEMES[settings.theme] ? settings.theme : 'obsidian';
+}
+
+function versoThemeEl(el, theme = versoTheme) {
+  el.addClass('verso-themed');
+  el.setAttribute('data-verso-theme', theme);
+  return el;
+}
+
+// The color to show for a stored cover color. A theme maps each
+// COVER_COLORS slot to its own color; custom colors show as stored.
+function versoCoverColor(color, theme = versoTheme) {
+  const stored = color || '#B5D4F4';
+  const set = versoThemeCovers ? VERSO_THEME_COVERS[theme] : null;
+  if (!set) return stored;
+  const slot = COVER_COLORS.findIndex(c => c.toLowerCase() === stored.toLowerCase());
+  return slot >= 0 ? set[slot] : stored;
+}
+
+// A book's cover color goes on the element as --verso-cover; the CSS paints
+// covers, spines and swatches from it (and, later, bands and bars).
+function versoSetCover(el, color, theme = versoTheme) {
+  el.style.setProperty('--verso-cover', versoCoverColor(color, theme));
+  return el;
+}
+
+// Where a book's cover picture can be loaded from: a vault file's resource
+// path, a web address as is, or null (no picture, or the file is gone).
+function versoCoverSrc(app, book) {
+  const ref = String((book && book.coverImage) || '').trim();
+  if (!ref) return null;
+  if (/^https?:\/\//i.test(ref)) return ref;
+  const file = app && app.vault && app.vault.getAbstractFileByPath(ref);
+  if (file && file.extension) return app.vault.getResourcePath(file);
+  return null;
+}
+
+// One book cover, the same everywhere (v1.6.0): the book's color with a
+// darker spine edge, and its picture on top when it has one. A picture
+// that fails to load falls back to the color. size: 'card', 'page', 'row'.
+function versoRenderCover(app, parent, book, size = 'card') {
+  const cover = parent.createDiv({ cls: `verso-cover verso-cover-${size}` });
+  versoSetCover(cover, book && book.coverColor);
+  const src = versoCoverSrc(app, book);
+  if (src) {
+    cover.addClass('verso-cover-has-image');
+    const img = cover.createEl('img', { cls: 'verso-cover-img', attr: { src, alt: '', draggable: 'false' } });
+    img.addEventListener('error', () => {
+      img.remove();
+      cover.removeClass('verso-cover-has-image');
+    });
+  }
+  return cover;
+}
+
+// A small, steady variation in spine height, so a shelf doesn't look
+// like a bar chart. Same book, same height.
+function versoSpineHeight(book, min, max) {
+  const s = String((book && book.id) || '');
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return min + (h % (max - min + 1));
+}
+
 function versoToast(message, timeout = 4000, anchor = null) {
-  const el = versoDocFor(anchor).body.createDiv({ cls: 'verso-toast', text: message });
+  const el = versoThemeEl(versoDocFor(anchor).body.createDiv({ cls: 'verso-toast', text: message }));
   window.setTimeout(() => {
     el.style.opacity = '0';
     window.setTimeout(() => el.remove(), 300);
@@ -823,11 +931,130 @@ function versoBookFromFrontmatter(frontmatter, settings) {
   return { title, author, totalPages, location };
 }
 
+// A note's cover property as a vault path or web address (v1.6.0).
+// Accepts [[file]], ![[file]], [[file|alias]], ![](path), a vault path,
+// a bare file name (resolved from the note the way Obsidian resolves
+// links) or https://… given: the note had a value; found: it resolved.
+function versoResolveCoverRef(app, raw, sourcePath) {
+  let v = Array.isArray(raw) ? raw[0] : raw;
+  v = (v === null || v === undefined) ? '' : String(v).trim();
+  if (!v) return { ref: '', given: false, found: false };
+  const wiki = v.match(/^!?\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]$/);
+  const md = !wiki && v.match(/^!?\[[^\]]*\]\(([^)]+)\)$/);
+  let target = (wiki ? wiki[1] : md ? md[1] : v).trim();
+  if (/^https?:\/\//i.test(target)) return { ref: target, given: true, found: true };
+  try { target = decodeURIComponent(target); } catch (e) { /* keep as written */ }
+  const file = app.metadataCache.getFirstLinkpathDest(target, sourcePath || '') ||
+    app.vault.getAbstractFileByPath(target);
+  if (file && file.extension) return { ref: file.path, given: true, found: true };
+  return { ref: '', given: true, found: false };
+}
+
+// Reads the cover property from a note's frontmatter and resolves it.
+function versoCoverFromNote(app, file, settings) {
+  const cache = app.metadataCache.getFileCache(file);
+  const prop = settings.importCoverProperty || 'cover';
+  const raw = versoFrontmatterValue(cache && cache.frontmatter, prop);
+  return { prop, ...versoResolveCoverRef(app, raw, file.path) };
+}
+
+// ─── Find covers (v1.6.0) ───────────────────────────────────────────────────
+//
+// Books don't remember the note they came from, so covers are matched by
+// title: any note with a cover property whose title (the title property,
+// or else the file name) matches a book's. Works with any plugin or
+// hand-made notes; only the property name in Settings matters.
+
+// "Rees Howells—Intercessor!" -> "rees howell intercessor". A word's
+// final s is dropped, so "Scriptures" and "Scripture" match.
+function versoNormTitle(text) {
+  return String(text || '')
+    .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\b([a-z]{3,})s\b/g, '$1')
+    .trim();
+}
+
+// The title before any subtitle (":" or a dash), normalized.
+function versoMainTitle(text) {
+  return versoNormTitle(String(text || '').split(/\s*[:—–]\s*|\s+-\s+/)[0]);
+}
+
+// Name words of three letters or more ("Christopher J.H. Wright" ->
+// christopher, wright), for a loose same-author check.
+function versoAuthorWords(text) {
+  return versoNormTitle(text).split(' ').filter(w => w.length >= 3);
+}
+
+// How well a note's title and author fit a book: 0 = no match.
+// 3 = same full title, 2 = same main title. +1 when an author word is
+// shared. Both authors given and none shared: no match.
+function versoCoverMatchScore(book, noteTitle, noteAuthor) {
+  const bFull = versoNormTitle(book.title);
+  const nFull = versoNormTitle(noteTitle);
+  if (!bFull || !nFull) return 0;
+  const bMain = versoMainTitle(book.title);
+  const nMain = versoMainTitle(noteTitle);
+  let score = 0;
+  if (bFull === nFull) score = 3;
+  else if (bMain && (bMain === nMain || bMain === nFull || bFull === nMain)) score = 2;
+  if (!score) return 0;
+  const bWords = versoAuthorWords(book.author);
+  const nWords = versoAuthorWords(noteAuthor);
+  if (bWords.length && nWords.length) {
+    if (!bWords.some(w => nWords.includes(w))) return 0;
+    score += 1;
+  }
+  return score;
+}
+
+// Books with no cover picture, each with its best note and the cover
+// found there: [{ book, file, ref }]. Notes whose cover property doesn't
+// resolve to a file (or a web address) are skipped.
+function versoFindCoverMatches(app, settings) {
+  const books = (settings.books || []).filter(b => !b.coverImage && b.title);
+  if (!books.length) return [];
+
+  const notes = [];
+  app.vault.getMarkdownFiles().forEach(file => {
+    const cache = app.metadataCache.getFileCache(file);
+    const fm = cache && cache.frontmatter;
+    if (!fm) return;
+    const cover = versoCoverFromNote(app, file, settings);
+    if (!cover.found) return;
+    const info = versoBookFromFrontmatter(fm, settings);
+    notes.push({ file, ref: cover.ref, title: info.title || file.basename, author: info.author });
+  });
+
+  const matches = [];
+  books.forEach(book => {
+    let best = null;
+    notes.forEach(note => {
+      const score = versoCoverMatchScore(book, note.title, note.author);
+      if (score && (!best || score > best.score)) best = { ...note, score };
+    });
+    if (best) matches.push({ book, file: best.file, ref: best.ref });
+  });
+  return matches;
+}
+
 class VersoNotePickerModal extends FuzzySuggestModal {
-  constructor(app, onChoose) {
+  constructor(app, onChoose, placeholder = 'Choose a note to fill in the book details', query = '') {
     super(app);
     this.onChoose = onChoose;
-    this.setPlaceholder('Choose a note to fill in the book details');
+    this.query = query;
+    this.setPlaceholder(placeholder);
+  }
+
+  onOpen() {
+    super.onOpen();
+    // Start with a search already typed (Edit book: the book's title).
+    if (this.query) {
+      this.inputEl.value = this.query;
+      this.inputEl.dispatchEvent(new Event('input'));
+    }
   }
 
   getItems() {
@@ -1577,8 +1804,123 @@ let versoKeyboardAvoider = null;
 // focus in the modal wherever Obsidian draws it (see VersoKeyboardAvoider).
 class VersoModal extends Modal {
   open() {
+    versoThemeEl(this.modalEl);
     super.open();
     if (versoKeyboardAvoider) versoKeyboardAvoider.watchModal(this.containerEl);
+  }
+}
+
+// Find covers (v1.6.0): shows the matched covers; the ticked ones are
+// saved together. See versoFindCoverMatches.
+class VersoFindCoversModal extends VersoModal {
+  constructor(app, plugin) {
+    super(app);
+    this.plugin = plugin;
+    this.matches = versoFindCoverMatches(app, plugin.settings);
+    this.chosen = new Set(this.matches.map(m => m.book.id));
+  }
+
+  onOpen() {
+    this.modalEl.addClass('verso-find-covers-modal');
+    this.render();
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
+
+  render() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.createEl('h3', { text: 'Find covers' });
+    const prop = this.plugin.settings.importCoverProperty || 'cover';
+    const missing = (this.plugin.settings.books || []).filter(b => !b.coverImage).length;
+
+    if (!this.matches.length) {
+      contentEl.createEl('p', {
+        cls: 'verso-confirm-body',
+        text: missing
+          ? `No covers found. Verso looks for notes with a "${prop}" property whose title matches a book's.`
+          : 'Every book already has a cover picture.'
+      });
+      const buttons = contentEl.createDiv({ cls: 'verso-confirm-buttons' });
+      buttons.createEl('button', { text: 'Close', cls: 'verso-btn verso-btn-primary' })
+        .addEventListener('click', () => this.close());
+      return;
+    }
+
+    contentEl.createEl('p', {
+      cls: 'verso-confirm-body',
+      text: 'Covers from notes whose title matches a book. Untick any that aren\'t right. Only the cover picture is added.'
+    });
+
+    const list = contentEl.createDiv({ cls: 'verso-find-covers-list' });
+    this.matches.forEach(m => {
+      const row = list.createEl('label', { cls: 'verso-find-covers-row' });
+      const box = row.createEl('input', { type: 'checkbox' });
+      box.checked = this.chosen.has(m.book.id);
+      box.addEventListener('change', () => {
+        if (box.checked) this.chosen.add(m.book.id); else this.chosen.delete(m.book.id);
+        this.updateButton();
+      });
+      versoRenderCover(this.app, row, { coverColor: m.book.coverColor, coverImage: m.ref }, 'row');
+      const text = row.createDiv({ cls: 'verso-find-covers-text' });
+      text.createDiv({ cls: 'verso-find-covers-title', text: m.book.title });
+      text.createDiv({ cls: 'verso-find-covers-note', text: `From ${m.file.basename}` });
+    });
+
+    const left = missing - this.matches.length;
+    if (left > 0) {
+      contentEl.createEl('p', {
+        cls: 'verso-field-desc',
+        text: `${left} other ${left === 1 ? 'book has' : 'books have'} no match. Add ${left === 1 ? 'its' : 'their'} cover in Edit book.`
+      });
+    }
+
+    const buttons = contentEl.createDiv({ cls: 'verso-confirm-buttons' });
+    buttons.createEl('button', { text: 'Cancel', cls: 'verso-btn verso-btn-text' })
+      .addEventListener('click', () => this.close());
+    this.saveBtn = buttons.createEl('button', { cls: 'verso-btn verso-btn-primary' });
+    this.saveBtn.addEventListener('click', async () => {
+      if (this.saveBtn.disabled) return;
+      this.close();
+      const n = await this.plugin.addFoundCovers(this.matches.filter(m => this.chosen.has(m.book.id)));
+      new Notice(n === 1 ? 'Added 1 cover.' : `Added ${n} covers.`);
+    });
+    this.updateButton();
+  }
+
+  updateButton() {
+    if (!this.saveBtn) return;
+    const n = this.chosen.size;
+    this.saveBtn.setText(n === 1 ? 'Add 1 cover' : `Add ${n} covers`);
+    this.saveBtn.disabled = n === 0;
+  }
+}
+
+// Quick theme switch from the command palette (v1.6.0).
+class VersoThemePickerModal extends FuzzySuggestModal {
+  constructor(app, plugin) {
+    super(app);
+    this.plugin = plugin;
+    this.setPlaceholder('Choose a Verso theme');
+  }
+
+  getItems() {
+    return Object.keys(VERSO_THEMES);
+  }
+
+  getItemText(key) {
+    const info = VERSO_THEMES[key];
+    const current = key === versoChosenTheme(this.plugin.settings) ? ' (current)' : '';
+    return `${info.name}${current}: ${info.desc}`;
+  }
+
+  async onChooseItem(key) {
+    if (this.plugin.settings.theme === key) return;
+    this.plugin.settings.theme = key;
+    await this.plugin.saveSettings();
+    this.plugin.refreshAllViews();
   }
 }
 
@@ -1589,8 +1931,14 @@ const VERSO_EXTERNAL_CHECK_MS = 5 * 60 * 1000;
 class VersoPlugin extends Plugin {
 
   async onload() {
-    console.log(`Verso v${this.manifest.version} loading...`);
     await this.loadSettings();
+    this.applyTheme();
+
+    // A cover picture that's renamed or moved (or its folder) keeps
+    // showing. A deleted one falls back to the color. (v1.6.0)
+    this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
+      this.followCoverRename(file.path, oldPath);
+    }));
 
     // Merge any copy a sync tool set aside while Verso was closed (v1.3.3).
     this.externalCheckInProgress = true;
@@ -1698,10 +2046,25 @@ class VersoPlugin extends Plugin {
       }
     });
 
+    this.addCommand({
+      id: 'verso-change-theme',
+      name: 'Change theme',
+      callback: () => {
+        new VersoThemePickerModal(this.app, this).open();
+      }
+    });
+
+    this.addCommand({
+      id: 'verso-find-covers',
+      name: 'Find covers for books',
+      callback: () => {
+        new VersoFindCoversModal(this.app, this).open();
+      }
+    });
+
   }
 
   onunload() {
-    console.log('Verso unloaded.');
   }
 
   // Open the dashboard view in a new tab, or reveal it if already open.
@@ -2686,7 +3049,51 @@ class VersoPlugin extends Plugin {
   // Re-render every open Verso view (dashboard, sidebar, book, library).
   // Called after any change that affects more than the view it came from:
   // archive, restore, delete, Start reading, edits, adds. (v1.3.2)
+  async followCoverRename(newPath, oldPath) {
+    const moved = ref => {
+      if (!ref || /^https?:\/\//i.test(ref)) return null;
+      if (ref === oldPath) return newPath;
+      if (ref.startsWith(oldPath + '/')) return newPath + ref.slice(oldPath.length);
+      return null;
+    };
+    let changed = false;
+    this.settings.books.forEach(b => {
+      const to = moved(b.coverImage);
+      if (to) { b.coverImage = to; changed = true; }
+    });
+    if (!changed) return;
+    await this.saveSettings();
+    this.refreshAllViews();
+  }
+
+  // Find covers (v1.6.0): saves the chosen matches' cover pictures in one
+  // save. Skips a book that got a cover meanwhile. Returns how many.
+  async addFoundCovers(matches) {
+    let n = 0;
+    matches.forEach(m => {
+      const book = this.settings.books.find(b => b.id === m.book.id);
+      if (book && !book.coverImage && m.ref) { book.coverImage = m.ref; n++; }
+    });
+    if (n) {
+      await this.saveSettings();
+      this.refreshAllViews();
+    }
+    return n;
+  }
+
+  // Works out the theme in use and sets versoTheme / versoThemeCovers.
+  // Returns true when anything changed. (v1.6.0)
+  applyTheme() {
+    const theme = versoChosenTheme(this.settings);
+    const covers = this.settings.themeCoverColors !== false;
+    const changed = theme !== versoTheme || covers !== versoThemeCovers;
+    versoTheme = theme;
+    versoThemeCovers = covers;
+    return changed;
+  }
+
   refreshAllViews() {
+    this.applyTheme();
     this.updateStatusBar();
     [VIEW_TYPE_VERSO_DASHBOARD, VIEW_TYPE_VERSO_TODAY, VIEW_TYPE_VERSO_BOOK, VIEW_TYPE_VERSO_LIBRARY]
       .forEach(type => {
@@ -3232,6 +3639,7 @@ class VersoDashboardView extends ItemView {
     const container = this.contentEl;
     container.empty();
     container.addClass('verso-dashboard-view');
+    versoThemeEl(container);
 
     const visibleBooks = this.plugin.settings.books.filter(b => b.status !== 'archived');
     if (visibleBooks.length === 0) {
@@ -3294,28 +3702,35 @@ class VersoDashboardView extends ItemView {
   // from the empty state's "Add your first book" callout, which is a
   // one-time onboarding moment that stays even after this button exists.
   renderHeaderRow(container) {
-    const header = container.createDiv({ cls: 'verso-dashboard-header-row' });
-    header.createEl('h2', { text: 'Dashboard', cls: 'verso-dashboard-title' });
+    const header = container.createDiv({ cls: 'verso-dashboard-header-row verso-dash-header' });
+    const titleBlock = header.createDiv({ cls: 'verso-dash-title-block' });
+    titleBlock.createEl('h2', { text: 'Reading', cls: 'verso-dashboard-title' });
+    titleBlock.createDiv({
+      text: new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }),
+      cls: 'verso-dash-date'
+    });
 
+    // One button style: pills. Only the main action uses the accent. (v1.6.0)
     const actions = header.createDiv({ cls: 'verso-dashboard-header-actions' });
 
-    const addBookLink = actions.createEl('a', { text: '+ Add book', cls: 'verso-book-back-link' });
+    const addBookLink = actions.createEl('a', { text: '+ Add book', cls: 'verso-pill verso-pill-primary' });
     addBookLink.addEventListener('click', (e) => {
       e.preventDefault();
       new AddBookModal(this.app, this.plugin, () => this.render()).open();
     });
 
-    const daysOffLink = actions.createEl('a', { text: 'Days off', cls: 'verso-book-back-link' });
+    const daysOffLink = actions.createEl('a', { text: 'Days off', cls: 'verso-pill' });
     daysOffLink.addEventListener('click', (e) => {
       e.preventDefault();
       new VersoDaysOffListModal(this.app, this.plugin, () => this.render()).open();
     });
 
-    const libraryLink = actions.createEl('a', { text: 'Library →', cls: 'verso-book-back-link' });
+    const libraryLink = actions.createEl('a', { text: 'Library →', cls: 'verso-pill' });
     libraryLink.addEventListener('click', (e) => {
       e.preventDefault();
       this.plugin.activateLibraryView();
     });
+    [addBookLink, daysOffLink, libraryLink].forEach(versoMakeLinkAccessible);
 
     // Upcoming days off stay in view so they aren't forgotten. (v1.4.0)
     const upcoming = this.plugin.upcomingDaysOff(null);
@@ -3343,7 +3758,7 @@ class VersoDashboardView extends ItemView {
 
     const books = this.plugin.settings.books.filter(b => b.status === 'active');
 
-    container.createEl('h3', { text: 'Reading', cls: 'verso-section-heading' });
+    container.createEl('h3', { text: "Today's reading", cls: 'verso-section-heading verso-title-heading' });
 
     if (books.length === 0) {
       container.createEl('p', {
@@ -3386,202 +3801,136 @@ class VersoDashboardView extends ItemView {
     });
 
     booksWithProgress.forEach(({ book, progress }) => {
-      const card = list.createDiv({ cls: 'verso-progress-card verso-progress-card-clickable' });
-      card.addEventListener('click', () => {
-        this.plugin.activateBookView(book.id);
-      });
-
-      // Chunks scheduled for today (sorted: incomplete first), each rendered
-      // as a checkbox row that doubles as the card's header when present.
-      const chunksForBook = todaysChunks
-        .filter(c => c.bookId === book.id)
-        .sort((a, b) => {
-          if (a.status === 'complete' && b.status !== 'complete') return 1;
-          if (a.status !== 'complete' && b.status === 'complete') return -1;
-          return 0;
-        });
-
-      // Today's checked-off sittings share one row (v1.4.1); its checkbox
-      // acts on the latest sitting (todayRow.chunk).
-      versoTodayRows(chunksForBook, () => book).forEach(todayRow => {
-        const chunk = todayRow.chunk;
-        const row = card.createDiv({ cls: 'verso-dashboard-card-chunk-row' });
-        if (chunk.status === 'complete') row.addClass('verso-today-row-complete');
-
-        const checkbox = row.createDiv({ cls: 'verso-today-checkbox' });
-        if (chunk.status === 'complete') {
-          checkbox.addClass('verso-today-checkbox-checked');
-          checkbox.setText('✓');
-        }
-
-        const info = row.createDiv({ cls: 'verso-today-info' });
-        info.createSpan({ text: `${book.title} — ${todayRow.label}`, cls: 'verso-today-label' });
-        versoAddLocationTag(info, book);
-
-        const pages = todayRow.pages;
-        const meta = row.createDiv({ cls: 'verso-today-meta' });
-        let metaText = `${pages} page${pages === 1 ? '' : 's'}`;
-        if (todayRow.sittings > 1) metaText += ` · ${todayRow.sittings} sittings`;
-        meta.createSpan({ text: metaText, cls: 'verso-today-pages' });
-
-        versoMakeCheckboxAccessible(checkbox, chunk.status === 'complete', `${book.title}, ${todayRow.label}`);
-
-        // Only the checkbox itself toggles completion — the rest of the row
-        // (title, pages) falls through to the card's "open book" click.
-        // stopPropagation here keeps the toggle from also opening the book.
-        checkbox.addEventListener('click', async (e) => {
-          e.stopPropagation();
-          if (chunk.status !== 'complete') {
-            const book = this.plugin.getBook(chunk.bookId);
-            new VersoPagesReadModal(this.app, this.plugin, chunk, book, async (actualEnd) => {
-              const { bookJustCompleted } = await this.plugin.markChunkComplete(chunk.id, actualEnd);
-              this.refreshAfterChunkUpdate();
-              if (bookJustCompleted) {
-                new VersoBookCompleteModal(this.app, this.plugin, book.id).open();
-              }
-              return { bookJustCompleted };
-            }).open();
-          } else {
-            versoConfirmUnmark(this.app, this.plugin, chunk, () => this.refreshAfterChunkUpdate(), todayRow);
-          }
-        });
-      });
-
-      // Progress header: title (only if no chunk row already covered it),
-      // author byline, collection/due-date meta, and status badge.
-      const header = card.createDiv({ cls: 'verso-progress-header' });
-
-      const info = header.createDiv({ cls: 'verso-progress-info' });
-      if (chunksForBook.length === 0) {
-        const titleEl = info.createDiv({ text: book.title, cls: 'verso-progress-title' });
-        // With no reading today there's no row to carry the location, so
-        // it goes by the title. (v1.5.0)
-        versoAddLocationTag(titleEl, book);
-      }
-
-      if (book.author) {
-        info.createDiv({ text: book.author, cls: 'verso-progress-author' });
-      }
-
-      const collection = this.plugin.getCollection(book.collectionId);
-
-      if (collection || book.targetFinishDate) {
-        const metaLine = info.createDiv({ cls: 'verso-progress-meta' });
-
-        if (collection) {
-          metaLine.createSpan({ text: collection.name });
-        }
-
-        if (book.targetFinishDate) {
-          if (collection) metaLine.createSpan({ text: ' · ' });
-          metaLine.createSpan({ text: `aiming for ${this.formatDate(book.targetFinishDate)}` });
-        }
-      }
-
-      const today = versoToday();
-      const onTrackNothingDueToday =
-        progress.status === 'on-track' && progress.nextDueDate && progress.nextDueDate !== today;
-
-      // Paused: say since when, and offer Resume right here, so the card
-      // works as a reminder to pick the book up again. (v1.5.1)
-      if (progress.status === 'paused') {
-        const noteEl = info.createDiv({
-          text: `Paused since ${this.formatDate(book.pausedDate)} · `,
-          cls: 'verso-progress-no-reading'
-        });
-        const resumeLink = noteEl.createEl('a', { text: 'Resume', cls: 'verso-log-reading-link' });
-        versoMakeLinkAccessible(resumeLink);
-        resumeLink.addEventListener('click', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          versoResumeBook(this.app, this.plugin, book, () => this.render());
-        });
-      }
-
-      // No reading today: say why, so a missing checkbox isn't a mystery.
-      // (v1.4.0)
-      if (chunksForBook.length === 0 && progress.status !== 'not-started' && progress.status !== 'off-pace' && progress.status !== 'paused') {
-        let note = versoNoReadingTodayReason(this.plugin.getReadingDaysFor(book), new Date());
-        if (progress.nextDueDate && !onTrackNothingDueToday) {
-          note += ` · next reading ${this.formatDate(progress.nextDueDate)}`;
-        }
-        const noteEl = info.createDiv({ text: note, cls: 'verso-progress-no-reading' });
-
-        // Read anyway: log pages on a day with nothing scheduled. (v1.4.0)
-        const reading = this.plugin.extraReadingFor(book.id);
-        if (reading) {
-          noteEl.appendText(' · ');
-          const logLink = noteEl.createEl('a', { text: 'Log reading', cls: 'verso-log-reading-link' });
-          versoMakeLinkAccessible(logLink);
-          logLink.addEventListener('click', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            this.plugin.openLogReading(book, reading, () => this.refreshAfterChunkUpdate());
-          });
-        }
-      }
-
-      // Read again later: today's reading is checked off, so offer to log
-      // another sitting. (v1.4.1)
-      const more = this.plugin.moreReadingFor(book.id);
-      if (more) {
-        const moreEl = info.createDiv({ text: `${versoTodayReadText(more)} · `, cls: 'verso-progress-no-reading' });
-        const moreLink = moreEl.createEl('a', { text: 'Log more pages', cls: 'verso-log-reading-link' });
-        versoMakeLinkAccessible(moreLink);
-        moreLink.addEventListener('click', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          this.plugin.openLogReading(book, more, () => this.refreshAfterChunkUpdate());
-        });
-
-        // Once today's reading is done, say what's next, so the reader
-        // knows how many pages to read. (v1.4.2)
-        const next = this.plugin.nextReadingFor(book.id);
-        if (next) {
-          info.createDiv({ text: versoNextReadingText(next, book), cls: 'verso-progress-no-reading' });
-        }
-      }
-
-      const badge = header.createDiv({ cls: `verso-badge ${this.badgeClassForStatus(progress.status)}` });
-      badge.setText(
-        progress.status === 'not-started'
-          ? `Starts ${this.formatDate(book.startDate)}`
-          : onTrackNothingDueToday
-            ? `Next: ${this.formatDate(progress.nextDueDate)}`
-            : this.badgeLabelForStatus(progress.status)
-      );
-
-      // Not-started books have nothing to show progress on yet — the badge
-      // already says "Starts {date}", and a 0%-wide bar would just be noise
-      // dressed up as data. Skip the bar row entirely for this status.
-      // On-track-with-nothing-due-today is different: real progress may
-      // already exist (e.g. a book read on Mon/Wed sitting on a non-reading
-      // Friday), so its bar stays — only the badge label changes.
-      if (progress.status !== 'not-started') {
-        const barRow = card.createDiv({ cls: 'verso-progress-bar-row' });
-        const barTrack = barRow.createDiv({ cls: 'verso-progress-bar-track' });
-        const barFill = barTrack.createDiv({ cls: `verso-progress-bar-fill ${this.barClassForStatus(progress.status)}` });
-        barFill.style.width = `${Math.min(progress.percentage, 100)}%`;
-
-        barRow.createDiv({ text: `${progress.percentage}%`, cls: 'verso-progress-percent' });
-      }
-
-      if (progress.status === 'behind' || progress.status === 'at-risk') {
-        const catchUp = card.createDiv({ cls: 'verso-progress-catchup' });
-        const dayWord = progress.missedDaysCount === 1 ? 'day' : 'days';
-        const pageWord = progress.missedPages === 1 ? 'page' : 'pages';
-        const pacePageWord = progress.paceNeeded === 1 ? 'page' : 'pages';
-        catchUp.setText(
-          `${progress.missedDaysCount} missed ${dayWord} (${progress.missedPages} ${pageWord}) · ` +
-          `${progress.paceNeeded} ${pacePageWord}/day to catch up`
-        );
-      } else if (progress.status === 'off-pace') {
-        const offPaceLine = card.createDiv({ cls: 'verso-progress-catchup' });
-        offPaceLine.setText(
-          `Target was ${this.formatDate(book.targetFinishDate)} · no schedule until a new date is set`
-        );
-      }
+      this.renderBookCard(list, book, progress, todaysChunks);
     });
+  }
+
+  // One book card (v1.6.0). It answers three questions, in this order:
+  // which book (cover, title, author, badge), what to read today (a band
+  // tinted from the cover color, with the checkbox, the pages and the
+  // location), and how it's going (a bar in the book's color, the percent
+  // and the finish date). Function first: decoration never competes.
+  renderBookCard(list, book, progress, todaysChunks) {
+    const card = list.createDiv({ cls: 'verso-progress-card verso-progress-card-clickable verso-book-card' });
+    versoSetCover(card, book.coverColor);
+    card.addEventListener('click', () => {
+      this.plugin.activateBookView(book.id);
+    });
+
+    const today = versoToday();
+    const onTrackNothingDueToday =
+      progress.status === 'on-track' && progress.nextDueDate && progress.nextDueDate !== today;
+
+    // Today's readings, unfinished first. Checked-off sittings share one
+    // band (v1.4.1); its checkbox acts on the latest sitting.
+    const chunksForBook = todaysChunks
+      .filter(c => c.bookId === book.id)
+      .sort((a, b) => {
+        if (a.status === 'complete' && b.status !== 'complete') return 1;
+        if (a.status !== 'complete' && b.status === 'complete') return -1;
+        return 0;
+      });
+    const todayRows = versoTodayRows(chunksForBook, () => book);
+
+    // ── 1. Which book? ──
+    const top = card.createDiv({ cls: 'verso-card-top' });
+    versoRenderCover(this.app, top, book, 'card');
+    const heading = top.createDiv({ cls: 'verso-card-heading' });
+    const titleRow = heading.createDiv({ cls: 'verso-card-title-row' });
+    titleRow.createDiv({ text: book.title, cls: 'verso-card-title' });
+
+    const badge = titleRow.createDiv({ cls: `verso-badge ${this.badgeClassForStatus(progress.status)}` });
+    badge.setText(
+      progress.status === 'not-started'
+        ? `Starts ${this.formatDate(book.startDate)}`
+        : onTrackNothingDueToday
+          ? `Next: ${this.formatDate(progress.nextDueDate)}`
+          : this.badgeLabelForStatus(progress.status)
+    );
+
+    if (book.author) heading.createDiv({ text: book.author, cls: 'verso-card-author' });
+
+    // Collection, plus the location when there's no band to carry it.
+    const collection = this.plugin.getCollection(book.collectionId);
+    const locationInMeta = todayRows.length === 0 && book.location;
+    if (collection || locationInMeta) {
+      const metaLine = heading.createDiv({ cls: 'verso-card-meta' });
+      if (collection) metaLine.createSpan({ text: collection.name });
+      if (locationInMeta) versoAddLocationTag(metaLine, book);
+    }
+
+    // ── 2. What do I read today? ──
+    const refresh = () => this.refreshAfterChunkUpdate();
+    const { more, moreShown } = versoRenderTodayBands(this.app, this.plugin, card, book, todayRows, refresh);
+
+    // ── Notes when there's no band ──
+    // Paused: since when, with Resume right here. (v1.5.1)
+    if (progress.status === 'paused') {
+      const noteEl = card.createDiv({
+        text: `Paused since ${this.formatDate(book.pausedDate)} · `,
+        cls: 'verso-card-note'
+      });
+      const resumeLink = noteEl.createEl('a', { text: 'Resume', cls: 'verso-log-reading-link' });
+      versoMakeLinkAccessible(resumeLink);
+      resumeLink.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        versoResumeBook(this.app, this.plugin, book, () => this.render());
+      });
+    }
+
+    // No reading today: say why, so a missing checkbox isn't a mystery,
+    // and offer to log pages anyway. (v1.4.0)
+    if (todayRows.length === 0 && progress.status !== 'not-started' && progress.status !== 'off-pace' && progress.status !== 'paused') {
+      let note = versoNoReadingTodayReason(this.plugin.getReadingDaysFor(book), new Date());
+      if (progress.nextDueDate && !onTrackNothingDueToday) {
+        note += ` · next reading ${this.formatDate(progress.nextDueDate)}`;
+      }
+      const noteEl = card.createDiv({ text: note, cls: 'verso-card-note' });
+      const reading = this.plugin.extraReadingFor(book.id);
+      if (reading) {
+        noteEl.appendText(' · ');
+        const logLink = noteEl.createEl('a', { text: 'Log reading', cls: 'verso-log-reading-link' });
+        versoMakeLinkAccessible(logLink);
+        logLink.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          this.plugin.openLogReading(book, reading, () => this.refreshAfterChunkUpdate());
+        });
+      }
+    }
+
+    if (more && !moreShown) {
+      versoRenderMoreLine(this.plugin, card.createDiv({ cls: 'verso-card-note' }), book, more, refresh);
+    }
+
+    // ── 3. How am I doing? ──
+    // Not-started books have no progress yet; the badge says when they start.
+    if (progress.status !== 'not-started') {
+      const barRow = card.createDiv({ cls: 'verso-progress-bar-row verso-card-progress' });
+      const barTrack = barRow.createDiv({ cls: 'verso-progress-bar-track' });
+      const barFill = barTrack.createDiv({ cls: `verso-progress-bar-fill ${this.barClassForStatus(progress.status)}` });
+      barFill.style.width = `${Math.min(progress.percentage, 100)}%`;
+      let progressText = `${progress.percentage}%`;
+      if (book.targetFinishDate) progressText += ` · aiming for ${this.formatDate(book.targetFinishDate)}`;
+      barRow.createDiv({ text: progressText, cls: 'verso-card-progress-text' });
+    }
+
+    if (progress.status === 'behind' || progress.status === 'at-risk') {
+      const catchUp = card.createDiv({ cls: 'verso-progress-catchup' });
+      const dayWord = progress.missedDaysCount === 1 ? 'day' : 'days';
+      const pageWord = progress.missedPages === 1 ? 'page' : 'pages';
+      const pacePageWord = progress.paceNeeded === 1 ? 'page' : 'pages';
+      catchUp.setText(
+        `${progress.missedDaysCount} missed ${dayWord} (${progress.missedPages} ${pageWord}) · ` +
+        `${progress.paceNeeded} ${pacePageWord}/day to catch up`
+      );
+    } else if (progress.status === 'off-pace') {
+      const offPaceLine = card.createDiv({ cls: 'verso-progress-catchup' });
+      offPaceLine.setText(
+        `Target was ${this.formatDate(book.targetFinishDate)} · no schedule until a new date is set`
+      );
+    }
   }
 
   formatDate(dateString) {
@@ -3600,47 +3949,52 @@ class VersoDashboardView extends ItemView {
     return versoBarClassForStatus(status);
   }
 
+  // The summary strip (v1.6.0), replacing the four stat tiles: pages left
+  // today leads (it's the number you act on), then how many books are on
+  // track, then this year's finished books as a small shelf of spines.
   renderStatCards(container) {
     container.empty();
     const stats = this.computeStats();
-    const grid = container.createDiv({ cls: 'verso-stat-grid' });
+    const strip = container.createDiv({ cls: 'verso-summary' });
 
-    this.renderStatCard(grid, 'Books active', String(stats.booksActive));
-
-    this.renderStatCard(
-      grid,
-      'Pages today',
-      String(stats.pagesToday),
-      stats.booksToday > 0
-        ? `across ${stats.booksToday} book${stats.booksToday === 1 ? '' : 's'}`
-        : null
-    );
-
-    // Paused books are active but have no pace, so they're left out of
-    // "On track" and noted under it. (v1.5.1)
-    const scheduled = stats.booksActive - stats.pausedCount;
-    this.renderStatCard(
-      grid,
-      'On track',
-      scheduled > 0 ? `${stats.onTrackCount} / ${scheduled}` : '—',
-      stats.pausedCount > 0 ? `${stats.pausedCount} paused` : null
-    );
-
-    this.renderStatCard(
-      grid,
-      'Books finished',
-      String(stats.booksFinishedThisYear),
-      'this year'
-    );
-  }
-
-  renderStatCard(container, label, value, subtext) {
-    const card = container.createDiv({ cls: 'verso-stat-card' });
-    card.createDiv({ text: label, cls: 'verso-stat-label' });
-    card.createDiv({ text: value, cls: 'verso-stat-value' });
-    if (subtext) {
-      card.createDiv({ text: subtext, cls: 'verso-stat-subtext' });
+    const lead = strip.createDiv({ cls: 'verso-summary-item verso-summary-lead' });
+    lead.createDiv({ text: String(stats.pagesToday), cls: 'verso-summary-value' });
+    lead.createDiv({ text: stats.pagesToday === 1 ? 'page left today' : 'pages left today', cls: 'verso-summary-label' });
+    if (stats.booksToday > 0) {
+      lead.createDiv({ text: `across ${stats.booksToday} book${stats.booksToday === 1 ? '' : 's'}`, cls: 'verso-summary-sub' });
+    } else if (stats.doneToday) {
+      lead.createDiv({ text: "Today's reading done", cls: 'verso-summary-sub' });
     }
+
+    // Paused books have no pace, so they're left out of the count and
+    // noted under it. (v1.5.1)
+    const scheduled = stats.booksActive - stats.pausedCount;
+    const track = strip.createDiv({ cls: 'verso-summary-item' });
+    track.createDiv({ text: scheduled > 0 ? `${stats.onTrackCount} of ${scheduled}` : '—', cls: 'verso-summary-value' });
+    track.createDiv({ text: 'on track', cls: 'verso-summary-label' });
+    const notes = [];
+    if (stats.behindCount) notes.push(`${stats.behindCount} behind`);
+    if (stats.offPaceCount) notes.push(`${stats.offPaceCount} off pace`);
+    if (stats.notStartedCount) notes.push(`${stats.notStartedCount} not started`);
+    if (stats.pausedCount) notes.push(`${stats.pausedCount} paused`);
+    if (notes.length) track.createDiv({ text: notes.join(' · '), cls: 'verso-summary-sub' });
+
+    const finished = strip.createDiv({ cls: 'verso-summary-item verso-summary-finished' });
+    const shelf = finished.createDiv({ cls: 'verso-summary-shelf' });
+    const SHELF_MAX = 24;
+    stats.finishedThisYear.slice(-SHELF_MAX).forEach(b => {
+      const spine = shelf.createDiv({ cls: 'verso-summary-spine' });
+      versoSetCover(spine, b.coverColor);
+      spine.style.height = `${versoSpineHeight(b, 20, 32)}px`;
+      spine.setAttribute('aria-label', b.title);
+      spine.setAttribute('title', b.title);
+    });
+    const n = stats.finishedThisYear.length;
+    finished.createDiv({
+      text: n === 0 ? `None finished yet in ${stats.year}` : `${n} finished in ${stats.year}`,
+      cls: 'verso-summary-label'
+    });
+    if (n > SHELF_MAX) finished.createDiv({ text: `showing the latest ${SHELF_MAX}`, cls: 'verso-summary-sub' });
   }
 
   // Re-render the stat cards and book cards after a chunk's completion
@@ -3676,17 +4030,21 @@ class VersoDashboardView extends ItemView {
     // Books with a future startDate return 'not-started' from getBookStatus
     // before this check is even reached, so they're correctly excluded here
     // without any extra filtering.
-    const onTrackCount = activeBooks.filter(b => {
-      const status = getBookStatus(b, this.plugin.settings.chunks, this.plugin.getReadingDaysFor(b));
-      return status === 'on-track';
-    }).length;
+    const statuses = activeBooks.map(b =>
+      getBookStatus(b, this.plugin.settings.chunks, this.plugin.getReadingDaysFor(b)));
+    const countOf = (...wanted) => statuses.filter(s => wanted.includes(s)).length;
+    const onTrackCount = countOf('on-track');
 
     // Books finished this year
     const currentYear = new Date().getFullYear();
-    const booksFinishedThisYear = books.filter(b => {
-      if (!versoIsFinishedBook(b) || !b.dateCompleted) return false;
-      return new Date(b.dateCompleted).getFullYear() === currentYear;
-    }).length;
+    const finishedThisYear = books
+      .filter(b => versoIsFinishedBook(b) && b.dateCompleted &&
+        new Date(b.dateCompleted).getFullYear() === currentYear)
+      .sort((a, b) => (a.dateCompleted < b.dateCompleted ? -1 : a.dateCompleted > b.dateCompleted ? 1 : 0));
+    const booksFinishedThisYear = finishedThisYear.length;
+    // Something was scheduled today and all of it is checked off.
+    const doneToday = pagesToday === 0 &&
+      this.plugin.getAllTodaysChunks().some(c => activeIds.has(c.bookId));
 
     const pausedCount = activeBooks.filter(b => b.pausedDate).length;
 
@@ -3696,7 +4054,13 @@ class VersoDashboardView extends ItemView {
       pagesToday,
       booksToday,
       onTrackCount,
-      booksFinishedThisYear
+      booksFinishedThisYear,
+      finishedThisYear,
+      year: currentYear,
+      doneToday,
+      behindCount: countOf('behind', 'at-risk'),
+      offPaceCount: countOf('off-pace'),
+      notStartedCount: countOf('not-started')
     };
   }
 }
@@ -3744,11 +4108,13 @@ class VersoTodaySidebarView extends ItemView {
     const container = this.contentEl;
     container.empty();
     container.addClass('verso-today-sidebar-view');
+    versoThemeEl(container);
 
-    container.createEl('h3', { text: 'Reading today', cls: 'verso-section-heading' });
+    container.createEl('h3', { text: 'Reading today', cls: 'verso-section-heading verso-title-heading' });
     this.renderChunkSection(container, this.plugin.getAllTodaysChunks(), 'Nothing scheduled for today.', true);
 
-    container.createEl('h3', { text: 'Tomorrow', cls: 'verso-section-heading' });
+    // Tomorrow is a quiet list, so today stays the focus. (v1.6.0)
+    container.createEl('h3', { text: 'Tomorrow', cls: 'verso-sidebar-quiet-heading' });
     this.renderChunkSection(container, this.plugin.getTomorrowsChunks(), 'Nothing scheduled for tomorrow.', false);
   }
 
@@ -3777,6 +4143,20 @@ class VersoTodaySidebarView extends ItemView {
       return 0;
     });
 
+    // Tomorrow: a color dot, the title and the range. Read-only. (v1.6.0)
+    if (!interactive) {
+      const quiet = container.createDiv({ cls: 'verso-tomorrow-list' });
+      versoTodayRows(sorted, id => this.plugin.getBook(id)).forEach(todayRow => {
+        const book = this.plugin.getBook(todayRow.chunk.bookId);
+        if (!book) return;
+        const row = quiet.createDiv({ cls: 'verso-tomorrow-row' });
+        versoSetCover(row.createSpan({ cls: 'verso-tomorrow-dot' }), book.coverColor);
+        row.createSpan({ text: book.title, cls: 'verso-tomorrow-title' });
+        row.createSpan({ text: todayRow.label, cls: 'verso-tomorrow-range' });
+      });
+      return;
+    }
+
     const list = container.createDiv({ cls: 'verso-today-sidebar-list' });
 
     // Each book's checked-off sittings share one row; its checkbox acts on
@@ -3786,7 +4166,9 @@ class VersoTodaySidebarView extends ItemView {
       const book = this.plugin.getBook(chunk.bookId);
       if (!book) return;
 
-      const row = list.createDiv({ cls: 'verso-today-sidebar-row' });
+      // A spine strip in the book's color down the row's left edge. (v1.6.0)
+      const row = list.createDiv({ cls: 'verso-today-sidebar-row verso-sidebar-row' });
+      versoSetCover(row, book.coverColor);
       if (chunk.status === 'complete') row.addClass('verso-today-sidebar-row-complete');
       if (!interactive) row.addClass('verso-today-sidebar-row-preview');
 
@@ -3798,8 +4180,10 @@ class VersoTodaySidebarView extends ItemView {
 
       const info = row.createDiv({ cls: 'verso-today-sidebar-info' });
       info.createDiv({ text: book.title, cls: 'verso-today-sidebar-title' });
-      const labelText = todayRow.sittings > 1 ? `${todayRow.label} · ${todayRow.sittings} sittings` : todayRow.label;
-      const labelEl = info.createDiv({ text: labelText, cls: 'verso-today-sidebar-label' });
+      // The range in bold, then the location. (v1.6.0)
+      const labelEl = info.createDiv({ cls: 'verso-today-sidebar-label' });
+      labelEl.createSpan({ text: todayRow.label, cls: 'verso-sidebar-range' });
+      if (todayRow.sittings > 1) labelEl.appendText(` · ${todayRow.sittings} sittings`);
       versoAddLocationTag(labelEl, book);
 
       if (!interactive) return;
@@ -3844,6 +4228,78 @@ class VersoTodaySidebarView extends ItemView {
   }
 }
 
+
+// Today's reading as bands tinted from the book's cover color (v1.6.0),
+// shared by the dashboard card and the book page. Each band holds the
+// checkbox, the range in bold, the page count and the location; a done
+// band turns neutral, strikes the range, and says what's next. refresh()
+// runs after a reading is checked or unchecked.
+function versoRenderTodayBands(app, plugin, parent, book, todayRows, refresh) {
+  const more = plugin.moreReadingFor(book.id);
+  let moreShown = false;
+  todayRows.forEach(todayRow => {
+    const chunk = todayRow.chunk;
+    const done = chunk.status === 'complete';
+    const band = parent.createDiv({ cls: 'verso-band' + (done ? ' verso-band-done' : '') });
+    const line = band.createDiv({ cls: 'verso-band-line' });
+
+    const checkbox = line.createDiv({ cls: 'verso-today-checkbox' });
+    if (done) {
+      checkbox.addClass('verso-today-checkbox-checked');
+      checkbox.setText('✓');
+    }
+    line.createSpan({ text: todayRow.label, cls: 'verso-band-range' });
+    const pages = todayRow.pages;
+    let pagesText = `${pages} page${pages === 1 ? '' : 's'}`;
+    if (todayRow.sittings > 1) pagesText += ` · ${todayRow.sittings} sittings`;
+    line.createSpan({ text: pagesText, cls: 'verso-band-pages' });
+    versoAddLocationTag(line, book);
+
+    versoMakeCheckboxAccessible(checkbox, done, `${book.title}, ${todayRow.label}`);
+    // Only the checkbox toggles; a click elsewhere falls through (on the
+    // dashboard, to opening the book).
+    checkbox.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (chunk.status !== 'complete') {
+        const current = plugin.getBook(chunk.bookId);
+        new VersoPagesReadModal(app, plugin, chunk, current, async (actualEnd) => {
+          const { bookJustCompleted } = await plugin.markChunkComplete(chunk.id, actualEnd);
+          refresh();
+          if (bookJustCompleted) new VersoBookCompleteModal(app, plugin, current.id).open();
+          return { bookJustCompleted };
+        }).open();
+      } else {
+        versoConfirmUnmark(app, plugin, chunk, refresh, todayRow);
+      }
+    });
+
+    // Done: what's next, and a way to log another sitting. (v1.4.1, v1.4.2)
+    if (done && more && !moreShown) {
+      versoRenderMoreLine(plugin, band.createDiv({ cls: 'verso-band-sub' }), book, more, refresh);
+      moreShown = true;
+    }
+  });
+  return { more, moreShown };
+}
+
+// "4 of 12 pages read today · Next reading: pp. 84–95, tomorrow · Log more
+// pages". "Today's reading done" is left out: the struck-through band
+// already says so.
+function versoRenderMoreLine(plugin, el, book, more, refresh) {
+  const parts = [];
+  const readText = versoTodayReadText(more);
+  if (readText !== "Today's reading done") parts.push(readText);
+  const next = plugin.nextReadingFor(book.id);
+  if (next) parts.push(versoNextReadingText(next, book));
+  if (parts.length) el.appendText(parts.join(' · ') + ' · ');
+  const moreLink = el.createEl('a', { text: 'Log more pages', cls: 'verso-log-reading-link' });
+  versoMakeLinkAccessible(moreLink);
+  moreLink.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    plugin.openLogReading(book, more, refresh);
+  });
+}
 
 // Rows for a list of today's readings: each book's checked-off readings
 // collapse into one row ("pp. 189–218 · 3 sittings"), so a reader who
@@ -4075,6 +4531,7 @@ class VersoBookView extends ItemView {
     const container = this.contentEl;
     container.empty();
     container.addClass('verso-book-view');
+    versoThemeEl(container);
 
     const book = this.bookId ? this.plugin.getBook(this.bookId) : null;
 
@@ -4088,11 +4545,15 @@ class VersoBookView extends ItemView {
     }
 
     const progress = this.plugin.getBookProgress(book.id);
+    // The book's color tints the today band and the progress bar. (v1.6.0)
+    versoSetCover(container, book.coverColor);
 
     this.renderBackLink(container);
     this.renderHeader(container, book, progress);
+    if (book.status === 'active') this.renderToday(container, book);
     if (book.status === 'complete' || book.status === 'archived') {
       this.renderLocationEditor(container, book);
+      this.renderCoverEditor(container, book);
     }
     if (book.status === 'archived') {
       this.renderArchiveSummary(container, book);
@@ -4104,14 +4565,14 @@ class VersoBookView extends ItemView {
   renderBackLink(container) {
     const back = container.createDiv({ cls: 'verso-book-back' });
 
-    const dashLink = back.createEl('a', { text: '← Back to dashboard', cls: 'verso-book-back-link' });
+    const dashLink = back.createEl('a', { text: '← Back to dashboard', cls: 'verso-pill' });
     dashLink.addEventListener('click', (e) => {
       e.preventDefault();
       this.plugin.activateDashboardView();
     });
 
     if (this.fromView === 'library') {
-      const libLink = back.createEl('a', { text: '← Back to library', cls: 'verso-book-back-link' });
+      const libLink = back.createEl('a', { text: '← Back to library', cls: 'verso-pill' });
       libLink.addEventListener('click', (e) => {
         e.preventDefault();
         this.plugin.activateLibraryView(this.fromTab || undefined);
@@ -4132,14 +4593,81 @@ class VersoBookView extends ItemView {
     });
   }
 
+  // Today's reading on the book page: the same band as the dashboard card.
+  // (v1.6.0)
+  renderToday(container, book) {
+    const chunks = this.plugin.getAllTodaysChunks()
+      .filter(c => c.bookId === book.id)
+      .sort((a, b) => {
+        if (a.status === 'complete' && b.status !== 'complete') return 1;
+        if (a.status !== 'complete' && b.status === 'complete') return -1;
+        return 0;
+      });
+    const rows = versoTodayRows(chunks, () => book);
+    const refresh = () => this.plugin.refreshAllViews();
+    const more = this.plugin.moreReadingFor(book.id);
+    if (!rows.length && !more) return;
+    const section = container.createDiv({ cls: 'verso-book-today' });
+    section.createDiv({ cls: 'verso-section-label verso-section-label-spaced', text: 'TODAY' });
+    const shown = versoRenderTodayBands(this.app, this.plugin, section, book, rows, refresh);
+    if (shown.more && !shown.moreShown) {
+      versoRenderMoreLine(this.plugin, section.createDiv({ cls: 'verso-card-note' }), book, shown.more, refresh);
+    }
+  }
+
+  // Finished and archived books have no Edit book, so their cover picture
+  // is picked up or removed here and saved straight away. (v1.6.0)
+  renderCoverEditor(container, book) {
+    const form = container.createDiv({ cls: 'verso-form verso-book-cover-editor' });
+    const field = form.createDiv({ cls: 'verso-field verso-cover-field' });
+    field.createEl('label', { text: 'Cover picture', cls: 'verso-field-label' });
+    const side = field.createDiv({ cls: 'verso-cover-field-side' });
+    const ref = book.coverImage || '';
+    side.createDiv({
+      text: ref ? (/^https?:\/\//i.test(ref) ? ref : ref.split('/').pop()) : "None. The cover shows the book's color.",
+      cls: 'verso-cover-field-name'
+    });
+    const buttons = side.createDiv({ cls: 'verso-cover-field-buttons' });
+    const save = async (coverImage, status) => {
+      this.coverStatus = status ? { bookId: book.id, ...status } : null;
+      if (coverImage !== null && coverImage !== ref) {
+        await this.plugin.updateBook(book.id, { coverImage });
+        this.plugin.refreshAllViews();
+      } else {
+        this.render();
+      }
+    };
+    const pick = buttons.createEl('button', { text: 'Fill in from a note…', cls: 'verso-btn verso-btn-secondary' });
+    pick.addEventListener('click', () => {
+      const query = (book.title || '').split(':')[0].trim();
+      new VersoNotePickerModal(this.app, file => {
+        const cover = versoCoverFromNote(this.app, file, this.plugin.settings);
+        if (cover.found) save(cover.ref, { text: `Cover from "${file.basename}".`, warn: false });
+        else save(null, {
+          text: cover.given
+            ? `The cover in "${file.basename}" wasn't found (property "${cover.prop}").`
+            : `"${file.basename}" has no cover (property "${cover.prop}").`,
+          warn: true
+        });
+      }, "Choose the note with this book's cover", query).open();
+    });
+    if (ref) {
+      const remove = buttons.createEl('button', { text: 'Remove cover', cls: 'verso-btn verso-btn-text' });
+      remove.addEventListener('click', () => save('', null));
+    }
+    const st = this.coverStatus;
+    if (st && st.bookId === book.id) {
+      side.createDiv({ text: st.text, cls: st.warn ? 'verso-field-warning' : 'verso-field-desc' });
+    }
+  }
+
   renderHeader(container, book, progress) {
     const header = container.createDiv({ cls: 'verso-book-header' });
 
-    const cover = header.createDiv({ cls: 'verso-book-cover' });
-    cover.style.backgroundColor = book.coverColor || '#B5D4F4';
+    versoRenderCover(this.app, header, book, 'page').addClass('verso-book-cover');
 
     const info = header.createDiv({ cls: 'verso-book-info' });
-    info.createEl('h2', { text: book.title, cls: 'verso-book-title' });
+    info.createEl('h2', { text: book.title, cls: 'verso-book-title verso-title-heading' });
 
     const sub = [];
     if (book.author) sub.push(book.author);
@@ -4236,7 +4764,7 @@ class VersoBookView extends ItemView {
 
     const editBtn = actions.createEl('button', {
       text: 'Edit reason',
-      cls: 'verso-btn verso-btn-secondary'
+      cls: 'verso-pill'
     });
     editBtn.addEventListener('click', () => {
       new VersoArchiveModal(this.app, this.plugin, book, 'edit', () => {
@@ -4246,15 +4774,16 @@ class VersoBookView extends ItemView {
 
     const restoreBtn = actions.createEl('button', {
       text: 'Restore',
-      cls: 'verso-btn verso-btn-secondary'
+      cls: 'verso-pill verso-pill-primary'
     });
     restoreBtn.addEventListener('click', () => {
       versoRestoreBook(this.app, this.plugin, book, () => this.render());
     });
+    actions.prepend(restoreBtn);
 
     const deleteBtn = actions.createEl('button', {
       text: 'Delete permanently',
-      cls: 'verso-btn verso-btn-danger'
+      cls: 'verso-pill verso-pill-danger'
     });
     deleteBtn.addEventListener('click', () => {
       new VersoConfirmModal(
@@ -4279,9 +4808,10 @@ class VersoBookView extends ItemView {
     // editing total pages on a finished book is meaningless. Archived books
     // have VersoArchiveModal in 'edit' mode for their reason instead.
     if (book.status === 'active' || book.status === 'planned') {
+      const editIsMain = book.status === 'active' && !book.pausedDate;
       const editBookBtn = actions.createEl('button', {
         text: 'Edit book',
-        cls: 'verso-btn verso-btn-secondary'
+        cls: editIsMain ? 'verso-pill verso-pill-primary' : 'verso-pill'
       });
       editBookBtn.addEventListener('click', () => {
         new VersoEditBookModal(this.app, this.plugin, book, () => {
@@ -4293,7 +4823,7 @@ class VersoBookView extends ItemView {
     if (book.status === 'active' && !book.pausedDate) {
       const daysOffBtn = actions.createEl('button', {
         text: 'Add days off',
-        cls: 'verso-btn verso-btn-secondary'
+        cls: 'verso-pill'
       });
       daysOffBtn.addEventListener('click', () => {
         new VersoDaysOffModal(this.app, this.plugin, book.id, () => this.render()).open();
@@ -4305,7 +4835,7 @@ class VersoBookView extends ItemView {
     if (this.plugin.canPauseBook(book)) {
       const pauseBtn = actions.createEl('button', {
         text: 'Pause',
-        cls: 'verso-btn verso-btn-secondary'
+        cls: 'verso-pill'
       });
       pauseBtn.addEventListener('click', () => {
         new VersoConfirmModal(
@@ -4323,7 +4853,7 @@ class VersoBookView extends ItemView {
     } else if (book.status === 'active' && book.pausedDate) {
       const resumeBtn = actions.createEl('button', {
         text: 'Resume',
-        cls: 'verso-btn verso-btn-primary'
+        cls: 'verso-pill verso-pill-primary'
       });
       resumeBtn.addEventListener('click', () => {
         versoResumeBook(this.app, this.plugin, book, () => this.render());
@@ -4332,7 +4862,7 @@ class VersoBookView extends ItemView {
 
     const archiveBtn = actions.createEl('button', {
       text: 'Archive this book',
-      cls: 'verso-btn verso-btn-secondary'
+      cls: 'verso-pill verso-pill-quiet'
     });
     archiveBtn.addEventListener('click', () => {
       this.confirmArchive(book);
@@ -4343,13 +4873,15 @@ class VersoBookView extends ItemView {
     if (book.status === 'planned') {
       const startBtn = actions.createEl('button', {
         text: 'Start reading',
-        cls: 'verso-btn verso-btn-primary'
+        cls: 'verso-pill verso-pill-primary'
       });
       startBtn.addEventListener('click', () => {
         new VersoActivateModal(this.app, this.plugin, book, () => {
           this.render();
         }).open();
       });
+      // The main action leads.
+      actions.prepend(startBtn);
     }
   }
 
@@ -4451,6 +4983,7 @@ class VersoLibraryView extends ItemView {
     const container = this.contentEl;
     container.empty();
     container.addClass('verso-library-view');
+    versoThemeEl(container);
 
     this.renderBackLink(container);
     this.renderHeaderRow(container);
@@ -4471,17 +5004,18 @@ class VersoLibraryView extends ItemView {
 
     const actions = header.createDiv({ cls: 'verso-dashboard-header-actions' });
 
-    const addBookLink = actions.createEl('a', { text: '+ Add book', cls: 'verso-book-back-link' });
+    const addBookLink = actions.createEl('a', { text: '+ Add book', cls: 'verso-pill' });
     addBookLink.addEventListener('click', (e) => {
       e.preventDefault();
       new AddBookModal(this.app, this.plugin, () => this.render()).open();
     });
+    versoMakeLinkAccessible(addBookLink);
   }
 
 
   renderBackLink(container) {
     const back = container.createDiv({ cls: 'verso-book-back' });
-    const link = back.createEl('a', { text: '← Back to dashboard', cls: 'verso-book-back-link' });
+    const link = back.createEl('a', { text: '← Back to dashboard', cls: 'verso-pill' });
     link.addEventListener('click', (e) => {
       e.preventDefault();
       this.plugin.activateDashboardView();
@@ -4642,8 +5176,7 @@ class VersoLibraryView extends ItemView {
         this.plugin.activateBookView(book.id, 'library', this.activeTab);
       });
 
-      const cover = row.createDiv({ cls: 'verso-library-cover' });
-      cover.style.backgroundColor = book.coverColor || '#B5D4F4';
+      versoRenderCover(this.app, row, book, 'row').addClass('verso-library-cover');
 
       const info = row.createDiv({ cls: 'verso-library-info' });
       info.createDiv({ text: book.title, cls: 'verso-library-title' });
@@ -4662,7 +5195,7 @@ class VersoLibraryView extends ItemView {
       // Archived row (Restore + Delete).
       const editBtn = actions.createEl('button', {
         text: 'Edit',
-        cls: 'verso-btn verso-btn-secondary'
+        cls: 'verso-pill verso-pill-quiet'
       });
       editBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -4674,7 +5207,7 @@ class VersoLibraryView extends ItemView {
 
       const activateBtn = actions.createEl('button', {
         text: 'Start reading',
-        cls: 'verso-btn verso-btn-primary'
+        cls: 'verso-pill verso-pill-primary'
       });
       activateBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -4715,8 +5248,7 @@ class VersoLibraryView extends ItemView {
         this.plugin.activateBookView(book.id, 'library', this.activeTab);
       });
 
-      const cover = row.createDiv({ cls: 'verso-library-cover' });
-      cover.style.backgroundColor = book.coverColor || '#B5D4F4';
+      versoRenderCover(this.app, row, book, 'row').addClass('verso-library-cover');
 
       const info = row.createDiv({ cls: 'verso-library-info' });
       info.createDiv({ text: book.title, cls: 'verso-library-title' });
@@ -4759,8 +5291,7 @@ class VersoLibraryView extends ItemView {
         this.plugin.activateBookView(book.id, 'library', this.activeTab);
       });
 
-      const cover = row.createDiv({ cls: 'verso-library-cover' });
-      cover.style.backgroundColor = book.coverColor || '#B5D4F4';
+      versoRenderCover(this.app, row, book, 'row').addClass('verso-library-cover');
 
       const info = row.createDiv({ cls: 'verso-library-info' });
       info.createDiv({ text: book.title, cls: 'verso-library-title' });
@@ -4780,7 +5311,7 @@ class VersoLibraryView extends ItemView {
       const actions = row.createDiv({ cls: 'verso-library-actions' });
       const restoreBtn = actions.createEl('button', {
         text: 'Restore',
-        cls: 'verso-btn verso-btn-secondary'
+        cls: 'verso-pill'
       });
       restoreBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -4789,7 +5320,7 @@ class VersoLibraryView extends ItemView {
 
       const deleteBtn = actions.createEl('button', {
         text: 'Delete',
-        cls: 'verso-btn verso-btn-danger'
+        cls: 'verso-pill verso-pill-danger'
       });
       deleteBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -5579,6 +6110,9 @@ class VersoEditBookModal extends VersoModal {
     this.title = book.title;
     this.author = book.author || '';
     this.coverColor = book.coverColor || '#B5D4F4';
+    // Cover picture (v1.6.0): '' for none.
+    this.coverImage = book.coverImage || '';
+    this.coverStatus = null;
     this.totalPages = book.totalPages;
     // 'page' or 'percent' — see progressInputMode on the book. Allowed to
     // flip mid-book (e.g. switching from print to Kindle); already-logged
@@ -5652,7 +6186,7 @@ class VersoEditBookModal extends VersoModal {
     const swatchRow = colorField.createDiv({ cls: 'verso-color-swatch-row' });
     COVER_COLORS.forEach(color => {
       const swatch = swatchRow.createDiv({ cls: 'verso-color-swatch' });
-      swatch.style.backgroundColor = color;
+      versoSetCover(swatch, color);
       if (color === this.coverColor) swatch.addClass('verso-color-swatch-selected');
 
       swatch.addEventListener('click', () => {
@@ -5661,8 +6195,13 @@ class VersoEditBookModal extends VersoModal {
           s.removeClass('verso-color-swatch-selected')
         );
         swatch.addClass('verso-color-swatch-selected');
+        this.renderCoverField();
       });
     });
+
+    // ── Cover picture (v1.6.0) ──
+    this.coverFieldEl = form.createDiv({ cls: 'verso-field verso-cover-field' });
+    this.renderCoverField();
 
     const pagesField = form.createDiv({ cls: 'verso-field' });
     pagesField.createEl('label', { text: 'Total pages', cls: 'verso-field-label' });
@@ -5943,6 +6482,59 @@ class VersoEditBookModal extends VersoModal {
     this.updateConfirmButtonState();
   }
 
+  // The cover picture row: the cover as it will look, its file name, and
+  // "Fill in from a note…" / "Remove cover". Books added before 1.6.0
+  // don't remember their note, so this is how they get a picture.
+  renderCoverField() {
+    const field = this.coverFieldEl;
+    if (!field) return;
+    field.empty();
+    field.createEl('label', { text: 'Cover picture', cls: 'verso-field-label' });
+    const row = field.createDiv({ cls: 'verso-cover-field-row' });
+    versoRenderCover(this.app, row, { coverColor: this.coverColor, coverImage: this.coverImage }, 'row');
+
+    const side = row.createDiv({ cls: 'verso-cover-field-side' });
+    const name = this.coverImage
+      ? (/^https?:\/\//i.test(this.coverImage) ? this.coverImage : this.coverImage.split('/').pop())
+      : 'None. The cover shows the color above.';
+    side.createDiv({ text: name, cls: 'verso-cover-field-name' });
+
+    const buttons = side.createDiv({ cls: 'verso-cover-field-buttons' });
+    const pick = buttons.createEl('button', { text: 'Fill in from a note…', cls: 'verso-btn verso-btn-secondary' });
+    pick.addEventListener('click', () => {
+      const query = (this.title || this.book.title || '').split(':')[0].trim();
+      new VersoNotePickerModal(this.app, file => {
+        const cover = versoCoverFromNote(this.app, file, this.plugin.settings);
+        if (cover.found) {
+          this.coverImage = cover.ref;
+          this.coverStatus = { text: `Cover from "${file.basename}".`, warn: false };
+        } else {
+          this.coverStatus = {
+            text: cover.given
+              ? `The cover in "${file.basename}" wasn't found (property "${cover.prop}").`
+              : `"${file.basename}" has no cover (property "${cover.prop}").`,
+            warn: true
+          };
+        }
+        this.renderCoverField();
+      }, 'Choose the note with this book\'s cover', query).open();
+    });
+    if (this.coverImage) {
+      const remove = buttons.createEl('button', { text: 'Remove cover', cls: 'verso-btn verso-btn-text' });
+      remove.addEventListener('click', () => {
+        this.coverImage = '';
+        this.coverStatus = null;
+        this.renderCoverField();
+      });
+    }
+    if (this.coverStatus) {
+      side.createDiv({
+        text: this.coverStatus.text,
+        cls: this.coverStatus.warn ? 'verso-field-warning' : 'verso-field-desc'
+      });
+    }
+  }
+
   // True when saving would leave this book with nothing left to read.
   // Only meaningful for active books: a planned book has no logged pages,
   // and completed books have no edit path at all.
@@ -5978,6 +6570,7 @@ class VersoEditBookModal extends VersoModal {
     if (trimmedTitle !== this.book.title) infoUpdates.title = trimmedTitle;
     if (trimmedAuthor !== (this.book.author || '')) infoUpdates.author = trimmedAuthor;
     if (this.coverColor !== (this.book.coverColor || '#B5D4F4')) infoUpdates.coverColor = this.coverColor;
+    if (this.coverImage !== (this.book.coverImage || '')) infoUpdates.coverImage = this.coverImage;
     if (this.totalPages !== this.book.totalPages) infoUpdates.totalPages = this.totalPages;
     if (this.progressInputMode !== (this.book.progressInputMode || 'page')) {
       infoUpdates.progressInputMode = this.progressInputMode;
@@ -6582,8 +7175,7 @@ class VersoBookCompleteModal extends VersoModal {
 
     // ── Header: cover + finished pill + title/author ──────────────
     const header = contentEl.createDiv({ cls: 'verso-complete-header' });
-    const cover = header.createDiv({ cls: 'verso-complete-cover' });
-    cover.style.backgroundColor = book.coverColor || '#B5D4F4';
+    versoRenderCover(this.app, header, book, 'card').addClass('verso-complete-cover');
 
     const headerInfo = header.createDiv();
     headerInfo.createDiv({ text: 'Finished', cls: 'verso-badge verso-badge-complete' });
@@ -6628,7 +7220,7 @@ class VersoBookCompleteModal extends VersoModal {
       const shelf = contentEl.createDiv({ cls: 'verso-complete-shelf' });
       shelfBooks.forEach(b => {
         const spine = shelf.createDiv({ cls: 'verso-complete-spine' });
-        spine.style.backgroundColor = b.coverColor || '#B5D4F4';
+        versoSetCover(spine, b.coverColor || '#B5D4F4');
         if (b.id === book.id) spine.addClass('verso-complete-spine-newest');
         spine.setAttribute('aria-label', b.title);
       });
@@ -6656,7 +7248,7 @@ class VersoBookCompleteModal extends VersoModal {
       planned.forEach(b => {
         const row = list.createDiv({ cls: 'verso-up-next-row' });
         const swatch = row.createDiv({ cls: 'verso-up-next-cover' });
-        swatch.style.backgroundColor = b.coverColor || '#B5D4F4';
+        versoSetCover(swatch, b.coverColor || '#B5D4F4');
         const info = row.createDiv({ cls: 'verso-up-next-info' });
         info.createDiv({ text: b.title, cls: 'verso-up-next-title' });
         const meta = [];
@@ -6815,7 +7407,11 @@ class AddBookModal extends VersoModal {
   renderFindStep(body) {
     body.createDiv({ cls: 'verso-section-label', text: 'BOOK DETAILS' });
 
-    const form = body.createDiv({ cls: 'verso-form' });
+    // The form, with a live preview of the book beside it. (v1.6.0)
+    const layout = body.createDiv({ cls: 'verso-find-layout' });
+    const form = layout.createDiv({ cls: 'verso-form' });
+    this.previewEl = layout.createDiv({ cls: 'verso-find-preview' });
+    this.updateCoverPreview();
 
     // ── Fill in from a note (v1.4.0) ──────────────────────────
     const importField = form.createDiv({ cls: 'verso-field verso-import-field' });
@@ -6845,6 +7441,7 @@ class AddBookModal extends VersoModal {
     titleInput.addEventListener('input', (e) => {
       this.formData.title = e.target.value;
       this.updateNextButtonState();
+      this.updateCoverPreview();
     });
     titleInput.addEventListener('blur', (e) => {
       this.formData.title = versoTitleCase(e.target.value);
@@ -6862,6 +7459,7 @@ class AddBookModal extends VersoModal {
     authorInput.value = this.formData.author;
     authorInput.addEventListener('input', (e) => {
       this.formData.author = e.target.value;
+      this.updateCoverPreview();
     });
     authorInput.addEventListener('blur', (e) => {
       this.formData.author = versoNameCase(e.target.value);
@@ -6922,7 +7520,7 @@ class AddBookModal extends VersoModal {
     const swatchRow = colorField.createDiv({ cls: 'verso-color-swatch-row' });
     COVER_COLORS.forEach(color => {
       const swatch = swatchRow.createDiv({ cls: 'verso-color-swatch' });
-      swatch.style.backgroundColor = color;
+      versoSetCover(swatch, color);
       if (color === this.formData.coverColor) swatch.addClass('verso-color-swatch-selected');
 
       swatch.addEventListener('click', () => {
@@ -6931,8 +7529,32 @@ class AddBookModal extends VersoModal {
           s.removeClass('verso-color-swatch-selected')
         );
         swatch.addClass('verso-color-swatch-selected');
+        this.updateCoverPreview();
       });
     });
+  }
+
+  // The book as it will look: its cover (picture or color), title and
+  // author. Redrawn as the form changes. (v1.6.0)
+  updateCoverPreview() {
+    const el = this.previewEl;
+    if (!el) return;
+    el.empty();
+    el.createDiv({ cls: 'verso-section-label', text: 'PREVIEW' });
+    versoRenderCover(this.app, el, { coverColor: this.formData.coverColor, coverImage: this.formData.coverImage }, 'page');
+    const title = (this.formData.title || '').trim();
+    const author = (this.formData.author || '').trim();
+    el.createDiv({ text: title || 'Title', cls: 'verso-find-preview-title verso-title-heading' + (title ? '' : ' verso-find-preview-empty') });
+    el.createDiv({ text: author || 'Author', cls: 'verso-find-preview-author' + (author ? '' : ' verso-find-preview-empty') });
+    if (this.formData.coverImage) {
+      const remove = el.createEl('a', { text: 'Remove picture', cls: 'verso-log-reading-link verso-find-preview-remove' });
+      versoMakeLinkAccessible(remove);
+      remove.addEventListener('click', (e) => {
+        e.preventDefault();
+        this.formData.coverImage = '';
+        this.updateCoverPreview();
+      });
+    }
   }
 
 
@@ -6954,6 +7576,11 @@ class AddBookModal extends VersoModal {
     else warnings.push(`No page count found (property "${s.importPagesProperty || 'pages'}").`);
     // Location is optional, so a note without one doesn't warn. (v1.5.0)
     if (found.location) { this.formData.location = found.location; filled.push('location'); }
+    // Cover picture (v1.6.0): optional too, but a cover that's named and
+    // can't be found does warn.
+    const cover = versoCoverFromNote(this.app, file, s);
+    if (cover.found) { this.formData.coverImage = cover.ref; filled.push('cover'); }
+    else if (cover.given) warnings.push(`Cover not found (property "${cover.prop}"). The book keeps its color.`);
 
     this.importStatus = {
       filled: filled.length
@@ -7150,8 +7777,8 @@ class AddBookModal extends VersoModal {
     body.createDiv({ cls: 'verso-section-label', text: 'YOUR BOOK' });
 
     const bookCard = body.createDiv({ cls: 'verso-confirm-book-card' });
-    const cover = bookCard.createDiv({ cls: 'verso-confirm-cover' });
-    cover.style.backgroundColor = this.formData.coverColor;
+    versoRenderCover(this.app, bookCard, { coverColor: this.formData.coverColor, coverImage: this.formData.coverImage }, 'card')
+      .addClass('verso-confirm-cover');
 
     const bookInfo = bookCard.createDiv({ cls: 'verso-confirm-book-info' });
     bookInfo.createEl('div', { text: this.formData.title, cls: 'verso-confirm-title' });
@@ -7460,6 +8087,7 @@ class AddBookModal extends VersoModal {
         author: this.formData.author.trim(),
         totalPages: this.formData.totalPages,
         coverColor: this.formData.coverColor,
+        coverImage: this.formData.coverImage || '',
         collectionId: collectionId,
         targetFinishDate: this.formData.targetFinishDate || null,
         status: 'planned',
@@ -7478,6 +8106,7 @@ class AddBookModal extends VersoModal {
       author: this.formData.author.trim(),
       totalPages: this.formData.totalPages,
       coverColor: this.formData.coverColor,
+      coverImage: this.formData.coverImage || '',
       collectionId: collectionId,
       startDate: this.formData.startDate,
       targetFinishDate: this.formData.targetFinishDate,
@@ -7595,147 +8224,254 @@ class VersoSettingTab extends PluginSettingTab {
     this.plugin = plugin;
   }
 
-  display() {
-    const { containerEl } = this;
-    containerEl.empty();
+  renderAppearanceSettings(containerEl) {
+    const s = this.plugin.settings;
+    const saveAndShow = async () => {
+      await this.plugin.saveSettings();
+      this.plugin.refreshAllViews();
+      this.display();
+    };
 
-    containerEl.createEl('h2', { text: 'Verso settings' });
-    containerEl.createEl('p', { text: 'Your reading life, scheduled.', cls: 'verso-settings-tagline' });
-
-    // ─── Vocabulary ────────────────────────────────────────────
-    containerEl.createEl('h3', { text: 'Vocabulary' });
     containerEl.createEl('p', {
-      text: 'What would you like to call your reading collections?',
+      text: 'Choose how Verso looks. Follow Obsidian uses your Obsidian theme.',
       cls: 'verso-settings-desc'
     });
 
-    new Setting(containerEl)
-      .setName('Collection term')
-      .setDesc('This word appears throughout Verso wherever your reading groups are referenced.')
-      .addDropdown(drop => drop
-        .addOption('projects', 'Projects')
-        .addOption('lists', 'Lists')
-        .addOption('shelves', 'Shelves')
-        .addOption('custom', 'Custom...')
-        .setValue(this.plugin.settings.collectionTerm)
-        .onChange(async (value) => {
-          this.plugin.settings.collectionTerm = value;
-          await this.plugin.saveSettings();
-          this.display();
-        })
-      );
+    const chosen = versoChosenTheme(s);
+    const row = containerEl.createDiv({ cls: 'verso-theme-picker' });
+    Object.entries(VERSO_THEMES).forEach(([key, info]) => {
+      const option = row.createEl('button', {
+        cls: 'verso-theme-option' + (key === chosen ? ' verso-theme-option-selected' : '')
+      });
+      option.setAttribute('aria-pressed', key === chosen ? 'true' : 'false');
+      option.setAttribute('aria-label', `${info.name}: ${info.desc}`);
 
-    if (this.plugin.settings.collectionTerm === 'custom') {
-      // Both forms are asked for outright. Verso uses the singular in most
-      // places ("+ New course", "Choose a course to continue") and the plural
-      // in a few, and guessing one from the other gets English wrong often
-      // enough to be worse than a second field.
-      new Setting(containerEl)
-        .setName('Custom term (plural)')
-        .setDesc('e.g. "Courses", "Modules", "Tracks"')
-        .addText(text => text
-          .setPlaceholder('e.g. Courses, Modules, Tracks...')
-          .setValue(this.plugin.settings.collectionTermCustomPlural)
-          .onChange(async (value) => {
-            this.plugin.settings.collectionTermCustomPlural = value;
-            await this.plugin.saveSettings();
-          })
-        );
+      // A small shelf drawn in the theme's own colors.
+      const preview = versoThemeEl(option.createDiv({ cls: 'verso-theme-preview' }), key);
+      const card = preview.createDiv({ cls: 'verso-theme-preview-card' });
+      const spines = card.createDiv({ cls: 'verso-theme-preview-spines' });
+      [0, 3, 5, 1].forEach(i => versoSetCover(spines.createDiv({ cls: 'verso-theme-preview-spine' }), COVER_COLORS[i], key));
+      const lines = card.createDiv({ cls: 'verso-theme-preview-lines' });
+      lines.createDiv({ cls: 'verso-theme-preview-line' });
+      lines.createDiv({ cls: 'verso-theme-preview-line verso-theme-preview-line-short' });
+      preview.createDiv({ cls: 'verso-theme-preview-accent' });
 
+      option.createDiv({ cls: 'verso-theme-option-name', text: info.name });
+      option.createDiv({ cls: 'verso-theme-option-desc', text: info.desc });
+      option.addEventListener('click', async () => {
+        if (s.theme === key) return;
+        s.theme = key;
+        await saveAndShow();
+      });
+    });
+
+    if (chosen !== 'obsidian') {
       new Setting(containerEl)
-        .setName('Custom term (singular)')
-        .setDesc('e.g. "Course", "Module", "Track"')
-        .addText(text => text
-          .setPlaceholder('e.g. Course, Module, Track...')
-          .setValue(this.plugin.settings.collectionTermCustom)
+        .setName("Use the theme's cover colors")
+        .setDesc("Show books in colors made for this theme. Off: each book keeps the color you picked. Either way, the book's own color is kept.")
+        .addToggle(toggle => toggle
+          .setValue(s.themeCoverColors !== false)
           .onChange(async (value) => {
-            this.plugin.settings.collectionTermCustom = value;
-            await this.plugin.saveSettings();
+            s.themeCoverColors = value;
+            await saveAndShow();
           })
         );
     }
+  }
 
-    // ─── Reading days ──────────────────────────────────────────
-    containerEl.createEl('h3', { text: 'Reading days' });
-    containerEl.createEl('p', {
-      text: 'When do you typically read? Verso uses this as the default when building schedules.',
-      cls: 'verso-settings-desc'
+  display() {
+    const root = this.containerEl;
+    root.empty();
+    // Settings always use Obsidian's own look (v1.6.0).
+    versoThemeEl(root, 'obsidian');
+
+    root.createEl('h2', { text: 'Verso settings' });
+    root.createEl('p', { text: 'Your reading life, scheduled.', cls: 'verso-settings-tagline' });
+
+    // Tabs (v1.6.0). The open tab is kept while Settings stays open.
+    const tabs = [
+      { key: 'appearance', label: 'Appearance' },
+      { key: 'reading', label: 'Reading' },
+      { key: 'books', label: 'Books' },
+      { key: 'about', label: 'About' }
+    ];
+    if (!tabs.some(t => t.key === this.activeTab)) this.activeTab = 'appearance';
+    const tabBar = root.createDiv({ cls: 'verso-settings-tabs' });
+    tabBar.setAttribute('role', 'tablist');
+    tabs.forEach(t => {
+      const active = t.key === this.activeTab;
+      const tab = tabBar.createDiv({
+        cls: 'verso-settings-tab' + (active ? ' verso-settings-tab-active' : ''),
+        text: t.label
+      });
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-selected', active ? 'true' : 'false');
+      tab.tabIndex = 0;
+      const open = () => {
+        if (this.activeTab === t.key) return;
+        this.activeTab = t.key;
+        this.display();
+      };
+      tab.addEventListener('click', open);
+      tab.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+      });
     });
 
-    new Setting(containerEl)
-      .setName('Default reading days')
-      .setDesc('You can always override this for individual books.')
-      .addDropdown(drop => drop
-        .addOption('everyday', 'Every day')
-        .addOption('weekdays', 'Weekdays only')
-        .addOption('custom', 'Custom days...')
-        .setValue(this.plugin.settings.readingDays)
-        .onChange(async (value) => {
-          this.plugin.settings.readingDays = value;
-          await this.plugin.saveSettings();
-          await this.rescheduleForNewReadingDays();
-          this.display();
-        })
-      );
+    const containerEl = root.createDiv({ cls: 'verso-settings-panel' });
 
-    if (this.plugin.settings.readingDays === 'custom') {
-      const days = [
-        { key: 'sun', label: 'Sunday' },
-        { key: 'mon', label: 'Monday' },
-        { key: 'tue', label: 'Tuesday' },
-        { key: 'wed', label: 'Wednesday' },
-        { key: 'thu', label: 'Thursday' },
-        { key: 'fri', label: 'Friday' },
-        { key: 'sat', label: 'Saturday' }
-      ];
-      days.forEach(day => {
+    if (this.activeTab === 'appearance') {
+      this.renderAppearanceSettings(containerEl);
+    }
+
+    if (this.activeTab === 'reading') {
+      // ─── Vocabulary ────────────────────────────────────────────
+      containerEl.createEl('h3', { text: 'Vocabulary' });
+      containerEl.createEl('p', {
+        text: 'What would you like to call your reading collections?',
+        cls: 'verso-settings-desc'
+      });
+
+      new Setting(containerEl)
+        .setName('Collection term')
+        .setDesc('This word appears throughout Verso wherever your reading groups are referenced.')
+        .addDropdown(drop => drop
+          .addOption('projects', 'Projects')
+          .addOption('lists', 'Lists')
+          .addOption('shelves', 'Shelves')
+          .addOption('custom', 'Custom...')
+          .setValue(this.plugin.settings.collectionTerm)
+          .onChange(async (value) => {
+            this.plugin.settings.collectionTerm = value;
+            await this.plugin.saveSettings();
+            this.display();
+          })
+        );
+
+      if (this.plugin.settings.collectionTerm === 'custom') {
+        // Both forms are asked for outright. Verso uses the singular in most
+        // places ("+ New course", "Choose a course to continue") and the plural
+        // in a few, and guessing one from the other gets English wrong often
+        // enough to be worse than a second field.
         new Setting(containerEl)
-          .setName(day.label)
-          .addToggle(toggle => toggle
-            .setValue(this.plugin.settings.customReadingDays[day.key])
+          .setName('Custom term (plural)')
+          .setDesc('e.g. "Courses", "Modules", "Tracks"')
+          .addText(text => text
+            .setPlaceholder('e.g. Courses, Modules, Tracks...')
+            .setValue(this.plugin.settings.collectionTermCustomPlural)
             .onChange(async (value) => {
-              this.plugin.settings.customReadingDays[day.key] = value;
+              this.plugin.settings.collectionTermCustomPlural = value;
               await this.plugin.saveSettings();
-              await this.rescheduleForNewReadingDays();
+            })
+          );
+
+        new Setting(containerEl)
+          .setName('Custom term (singular)')
+          .setDesc('e.g. "Course", "Module", "Track"')
+          .addText(text => text
+            .setPlaceholder('e.g. Course, Module, Track...')
+            .setValue(this.plugin.settings.collectionTermCustom)
+            .onChange(async (value) => {
+              this.plugin.settings.collectionTermCustom = value;
+              await this.plugin.saveSettings();
+            })
+          );
+      }
+
+      // ─── Reading days ──────────────────────────────────────────
+      containerEl.createEl('h3', { text: 'Reading days' });
+      containerEl.createEl('p', {
+        text: 'When do you typically read? Verso uses this as the default when building schedules.',
+        cls: 'verso-settings-desc'
+      });
+
+      new Setting(containerEl)
+        .setName('Default reading days')
+        .setDesc('You can always override this for individual books.')
+        .addDropdown(drop => drop
+          .addOption('everyday', 'Every day')
+          .addOption('weekdays', 'Weekdays only')
+          .addOption('custom', 'Custom days...')
+          .setValue(this.plugin.settings.readingDays)
+          .onChange(async (value) => {
+            this.plugin.settings.readingDays = value;
+            await this.plugin.saveSettings();
+            await this.rescheduleForNewReadingDays();
+            this.display();
+          })
+        );
+
+      if (this.plugin.settings.readingDays === 'custom') {
+        const days = [
+          { key: 'sun', label: 'Sunday' },
+          { key: 'mon', label: 'Monday' },
+          { key: 'tue', label: 'Tuesday' },
+          { key: 'wed', label: 'Wednesday' },
+          { key: 'thu', label: 'Thursday' },
+          { key: 'fri', label: 'Friday' },
+          { key: 'sat', label: 'Saturday' }
+        ];
+        days.forEach(day => {
+          new Setting(containerEl)
+            .setName(day.label)
+            .addToggle(toggle => toggle
+              .setValue(this.plugin.settings.customReadingDays[day.key])
+              .onChange(async (value) => {
+                this.plugin.settings.customReadingDays[day.key] = value;
+                await this.plugin.saveSettings();
+                await this.rescheduleForNewReadingDays();
+              })
+            );
+        });
+      }
+    }
+
+    if (this.activeTab === 'books') {
+      // ─── Book locations (v1.5.0) ───────────────────────────────
+      this.renderLocationSettings(containerEl);
+
+      // ─── Import from a note ────────────────────────────────────
+      containerEl.createEl('h3', { text: 'Import from a note' });
+      containerEl.createEl('p', {
+        text: 'In Add book, "Fill in from a note" copies these properties from a note\'s frontmatter. Capitals don\'t matter.',
+        cls: 'verso-settings-desc'
+      });
+
+      [
+        { key: 'importTitleProperty', name: 'Title property', fallback: 'title' },
+        { key: 'importAuthorProperty', name: 'Author property', fallback: 'author' },
+        { key: 'importPagesProperty', name: 'Pages property', fallback: 'pages' },
+        { key: 'importLocationProperty', name: 'Location property', fallback: 'location' },
+        { key: 'importCoverProperty', name: 'Cover property', fallback: 'cover' }
+      ].forEach(({ key, name, fallback }) => {
+        new Setting(containerEl)
+          .setName(name)
+          .addText(text => text
+            .setPlaceholder(fallback)
+            .setValue(this.plugin.settings[key] || '')
+            .onChange(async (value) => {
+              this.plugin.settings[key] = value.trim() || fallback;
+              await this.plugin.saveSettings();
             })
           );
       });
+
+      new Setting(containerEl)
+        .setName('Find covers')
+        .setDesc('Give books without a cover picture the cover from a note with the same title. You choose which to add.')
+        .addButton(button => button
+          .setButtonText('Find covers…')
+          .onClick(() => new VersoFindCoversModal(this.app, this.plugin).open())
+        );
     }
 
-    // ─── Book locations (v1.5.0) ───────────────────────────────
-    this.renderLocationSettings(containerEl);
-
-    // ─── Import from a note ────────────────────────────────────
-    containerEl.createEl('h3', { text: 'Import from a note' });
-    containerEl.createEl('p', {
-      text: 'In Add book, "Fill in from a note" copies these properties from a note\'s frontmatter. Capitals don\'t matter.',
-      cls: 'verso-settings-desc'
-    });
-
-    [
-      { key: 'importTitleProperty', name: 'Title property', fallback: 'title' },
-      { key: 'importAuthorProperty', name: 'Author property', fallback: 'author' },
-      { key: 'importPagesProperty', name: 'Pages property', fallback: 'pages' },
-      { key: 'importLocationProperty', name: 'Location property', fallback: 'location' }
-    ].forEach(({ key, name, fallback }) => {
-      new Setting(containerEl)
-        .setName(name)
-        .addText(text => text
-          .setPlaceholder(fallback)
-          .setValue(this.plugin.settings[key] || '')
-          .onChange(async (value) => {
-            this.plugin.settings[key] = value.trim() || fallback;
-            await this.plugin.saveSettings();
-          })
-        );
-    });
-
-    // ─── About ─────────────────────────────────────────────────
-    containerEl.createEl('h3', { text: 'About' });
-    containerEl.createEl('p', {
-      text: `Verso v${this.plugin.manifest.version} — Your reading life, scheduled.`,
-      cls: 'verso-settings-desc'
-    });
+    if (this.activeTab === 'about') {
+      // ─── About ─────────────────────────────────────────────────
+      containerEl.createEl('p', {
+        text: `Verso v${this.plugin.manifest.version} — Your reading life, scheduled.`,
+        cls: 'verso-settings-desc'
+      });
+    }
   }
 
   // Changing the default reading days used to leave every existing schedule

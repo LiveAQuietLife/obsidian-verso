@@ -1,22 +1,473 @@
-/* 
+/*
  * Verso — Your reading life, scheduled.
- * v1.3.3 — Scaffold styles
+ * v1.6.0 — face-lift
  */
+
+/* ─── Color tokens (v1.6.0) ─────────────────────────────────────
+ * Every color below comes from a --verso-* token. "Follow Obsidian"
+ * (the default) maps them to Obsidian's own variables, so Verso looks
+ * as it always has. Verso's views, modals and toasts carry the class
+ * .verso-themed and data-verso-theme; theme blocks override the tokens.
+ * body carries the defaults too, as a fallback for anything outside. */
+
+body,
+.verso-themed {
+  --verso-bg: var(--background-primary);
+  --verso-raised: var(--background-secondary);
+  --verso-line: var(--background-modifier-border);
+  --verso-hover: var(--background-modifier-hover);
+  --verso-text: var(--text-normal);
+  --verso-muted: var(--text-muted);
+  --verso-accent: var(--interactive-accent);
+  --verso-accent-hover: var(--interactive-accent-hover);
+  --verso-on-accent: var(--text-on-accent);
+  --verso-ok: var(--color-green);
+  --verso-success: var(--text-success);
+  --verso-warn: var(--color-orange);
+  --verso-warn-text: var(--text-warning);
+  --verso-danger: var(--color-red);
+  --verso-on-danger: white;
+  --verso-error: var(--text-error);
+  --verso-card: var(--background-primary);
+  /* How strongly the today band is tinted from the cover color. */
+  --verso-tint: 18%;
+}
+
+/* ─── Themes (v1.6.0) ───────────────────────────────────────────
+ * Each theme sets every --verso-* token (leaving one out would loop
+ * back through the Obsidian variables below). The colors are from the
+ * 2026-12-19 design, Verso-design-facelift.md. */
+
+.verso-themed[data-verso-theme="paper"] {
+  color-scheme: light;
+  --verso-bg: #f6f1e7;
+  --verso-card: #fffdf8;
+  --verso-raised: #efe7d8;
+  --verso-line: #e0d5c2;
+  --verso-text: #2b2520;
+  --verso-muted: #665a4e;
+  --verso-accent: #8a4b2a;
+  --verso-on-accent: #ffffff;
+  --verso-ok: #3b6329;
+  --verso-success: #3b6329;
+  --verso-warn: #8a4e0e;
+  --verso-warn-text: #8a4e0e;
+  --verso-danger: #b3412f;
+  --verso-on-danger: #ffffff;
+  --verso-error: #b3412f;
+  --verso-tint: 22%;
+  --verso-hover: color-mix(in srgb, var(--verso-text) 6%, transparent);
+  --verso-accent-hover: color-mix(in srgb, var(--verso-accent) 85%, var(--verso-text));
+}
+
+.verso-themed[data-verso-theme="library"] {
+  color-scheme: dark;
+  --verso-bg: #1c1714;
+  --verso-card: #262019;
+  --verso-raised: #2f2720;
+  --verso-line: #3d342b;
+  --verso-text: #f0e6d6;
+  --verso-muted: #b3a493;
+  --verso-accent: #c9a25a;
+  --verso-on-accent: #1c1714;
+  --verso-ok: #9cc978;
+  --verso-success: #9cc978;
+  --verso-warn: #e6a85a;
+  --verso-warn-text: #e6a85a;
+  --verso-danger: #e07a62;
+  --verso-on-danger: #1c1714;
+  --verso-error: #e07a62;
+  --verso-tint: 32%;
+  --verso-hover: color-mix(in srgb, var(--verso-text) 8%, transparent);
+  --verso-accent-hover: color-mix(in srgb, var(--verso-accent) 85%, var(--verso-text));
+}
+
+.verso-themed[data-verso-theme="ink"] {
+  color-scheme: dark;
+  --verso-bg: #0f141b;
+  --verso-card: #161d27;
+  --verso-raised: #1d2633;
+  --verso-line: #2a3544;
+  --verso-text: #e4e9f0;
+  --verso-muted: #97a6ba;
+  --verso-accent: #7aa2e3;
+  --verso-on-accent: #0f141b;
+  --verso-ok: #6cc49a;
+  --verso-success: #6cc49a;
+  --verso-warn: #e8a85c;
+  --verso-warn-text: #e8a85c;
+  --verso-danger: #ec8077;
+  --verso-on-danger: #0f141b;
+  --verso-error: #ec8077;
+  --verso-tint: 30%;
+  --verso-hover: color-mix(in srgb, var(--verso-text) 8%, transparent);
+  --verso-accent-hover: color-mix(in srgb, var(--verso-accent) 85%, var(--verso-text));
+}
+
+.verso-themed[data-verso-theme="evergreen"] {
+  color-scheme: dark;
+  --verso-bg: #121a16;
+  --verso-card: #19231e;
+  --verso-raised: #203029;
+  --verso-line: #2c3d35;
+  --verso-text: #e6eee7;
+  --verso-muted: #9fb3a6;
+  --verso-accent: #d4b26a;
+  --verso-on-accent: #121a16;
+  --verso-ok: #93d38e;
+  --verso-success: #93d38e;
+  --verso-warn: #e8ad5e;
+  --verso-warn-text: #e8ad5e;
+  --verso-danger: #e88a6f;
+  --verso-on-danger: #121a16;
+  --verso-error: #e88a6f;
+  --verso-tint: 32%;
+  --verso-hover: color-mix(in srgb, var(--verso-text) 8%, transparent);
+  --verso-accent-hover: color-mix(in srgb, var(--verso-accent) 85%, var(--verso-text));
+}
+
+/* In a Verso theme, Obsidian's own controls inside Verso (inputs,
+ * dropdowns, toggles, the modal's close button) take the theme's colors
+ * too, and the view or modal gets the theme's background. */
+.verso-themed:not([data-verso-theme="obsidian"]) {
+  --background-primary: var(--verso-bg);
+  --background-primary-alt: var(--verso-raised);
+  --background-secondary: var(--verso-raised);
+  --background-secondary-alt: var(--verso-raised);
+  --background-modifier-border: var(--verso-line);
+  --background-modifier-border-hover: var(--verso-muted);
+  --background-modifier-border-focus: var(--verso-accent);
+  --background-modifier-hover: var(--verso-hover);
+  --background-modifier-form-field: var(--verso-card);
+  --text-normal: var(--verso-text);
+  --text-muted: var(--verso-muted);
+  --text-faint: var(--verso-muted);
+  --text-accent: var(--verso-accent);
+  --text-accent-hover: var(--verso-accent-hover);
+  --text-on-accent: var(--verso-on-accent);
+  --text-success: var(--verso-success);
+  --text-warning: var(--verso-warn-text);
+  --text-error: var(--verso-error);
+  --interactive-normal: var(--verso-raised);
+  --interactive-hover: var(--verso-hover);
+  --interactive-accent: var(--verso-accent);
+  --interactive-accent-hover: var(--verso-accent-hover);
+  --color-accent: var(--verso-accent);
+  --link-color: var(--verso-accent);
+  --icon-color: var(--verso-muted);
+  --icon-color-hover: var(--verso-text);
+  --checkbox-color: var(--verso-accent);
+  --checkbox-color-hover: var(--verso-accent-hover);
+  --checkbox-border-color: var(--verso-muted);
+  --checkbox-marker-color: var(--verso-on-accent);
+  --toggle-thumb-color: var(--verso-card);
+  --dropdown-background: var(--verso-raised);
+  --dropdown-background-hover: var(--verso-hover);
+  --modal-background: var(--verso-bg);
+  --modal-border-color: var(--verso-line);
+}
+
+.verso-themed:not([data-verso-theme="obsidian"]):not(.verso-toast) {
+  background-color: var(--verso-bg);
+  color: var(--verso-text);
+}
+
+.modal.verso-themed:not([data-verso-theme="obsidian"]) {
+  border-color: var(--verso-line);
+}
+
+/* Serif titles in Verso's own themes (installed fonts only). Follow
+ * Obsidian keeps the Obsidian theme's fonts. */
+.verso-themed:not([data-verso-theme="obsidian"]) {
+  --verso-title-font: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, Georgia, serif;
+}
+
+.verso-themed:not([data-verso-theme="obsidian"]) :is(
+  .verso-dashboard-title,
+  .verso-title-heading,
+  .verso-card-title,
+  .verso-modal-title
+) {
+  font-family: var(--verso-title-font);
+  font-style: normal;
+}
+
+/* Headings: Obsidian themes color them through --h1-color and friends. */
+.verso-themed:not([data-verso-theme="obsidian"]) {
+  --h1-color: var(--verso-text);
+  --h2-color: var(--verso-text);
+  --h3-color: var(--verso-text);
+  --h4-color: var(--verso-text);
+  --h5-color: var(--verso-text);
+  --h6-color: var(--verso-text);
+  --inline-title-color: var(--verso-text);
+  /* Bold and italic text: Obsidian colors these from the light or dark
+     mode Obsidian is in, which made bold text vanish in a dark theme. */
+  --bold-color: var(--verso-text);
+  --italic-color: var(--verso-text);
+}
+
+/* Buttons and fields. Obsidian themes (Cosmic, for one) paint these with
+ * colors of their own, so in a Verso theme they're set here directly,
+ * one step more specific than a theme's button or input rule. */
+.verso-themed:not([data-verso-theme="obsidian"]) :is(button, select, textarea, .dropdown),
+.verso-themed:not([data-verso-theme="obsidian"]) input:is([type="text"], [type="search"], [type="number"], [type="date"], [type="password"]) {
+  background: var(--verso-card);
+  color: var(--verso-text);
+  border: 1px solid var(--verso-line);
+  box-shadow: none;
+  filter: none;
+}
+
+.verso-themed:not([data-verso-theme="obsidian"]) :is(button, select, .dropdown):hover {
+  background: var(--verso-hover);
+  border-color: var(--verso-muted);
+}
+
+.verso-themed:not([data-verso-theme="obsidian"]) :is(input, textarea):focus {
+  border-color: var(--verso-accent);
+}
+
+.verso-themed:not([data-verso-theme="obsidian"]) :is(input, textarea)::placeholder {
+  color: var(--verso-muted);
+  opacity: 0.8;
+}
+
+.verso-themed:not([data-verso-theme="obsidian"]) .verso-btn-secondary {
+  background: var(--verso-raised);
+  color: var(--verso-text);
+  border-color: var(--verso-line);
+}
+
+.verso-themed:not([data-verso-theme="obsidian"]) .verso-btn-secondary:hover {
+  background: var(--verso-hover);
+}
+
+.verso-themed:not([data-verso-theme="obsidian"]) :is(.verso-btn-primary, .mod-cta) {
+  background: var(--verso-accent);
+  color: var(--verso-on-accent);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.verso-themed:not([data-verso-theme="obsidian"]) :is(.verso-btn-primary, .mod-cta):hover {
+  background: var(--verso-accent-hover);
+  border-color: transparent;
+}
+
+.verso-themed:not([data-verso-theme="obsidian"]) .verso-btn-text {
+  background: transparent;
+  color: var(--verso-muted);
+  border-color: transparent;
+}
+
+.verso-themed:not([data-verso-theme="obsidian"]) .verso-btn-text:hover {
+  background: var(--verso-hover);
+  color: var(--verso-text);
+  border-color: transparent;
+}
+
+.verso-themed:not([data-verso-theme="obsidian"]) .verso-btn-danger {
+  background: transparent;
+  color: var(--verso-danger);
+  border-color: var(--verso-line);
+}
+
+.verso-themed:not([data-verso-theme="obsidian"]) .verso-btn-danger:hover {
+  background: var(--verso-danger);
+  color: var(--verso-on-danger);
+  border-color: var(--verso-danger);
+}
+
+/* Disabled buttons keep their resting look, faded. */
+.verso-themed:not([data-verso-theme="obsidian"]) :is(.verso-btn-primary, .mod-cta):is(:disabled, .verso-btn-disabled):hover {
+  background: var(--verso-accent);
+}
+
+.verso-themed:not([data-verso-theme="obsidian"]) .verso-btn-secondary:is(:disabled, .verso-btn-disabled):hover {
+  background: var(--verso-raised);
+}
+
+.verso-themed:not([data-verso-theme="obsidian"]) .verso-btn-text:is(:disabled, .verso-btn-disabled):hover {
+  background: transparent;
+  color: var(--verso-muted);
+}
+
+.verso-themed:not([data-verso-theme="obsidian"]) .verso-btn-danger:is(:disabled, .verso-btn-disabled):hover {
+  background: transparent;
+  color: var(--verso-danger);
+  border-color: var(--verso-line);
+}
 
 /* ─── Settings page ─────────────────────────────────────────── */
 
 .verso-settings-tagline {
-  color: var(--text-muted);
+  color: var(--verso-muted);
   font-style: italic;
   margin-top: -8px;
   margin-bottom: 16px;
 }
 
 .verso-settings-desc {
-  color: var(--text-muted);
+  color: var(--verso-muted);
   font-size: 0.85em;
   margin-top: -8px;
   margin-bottom: 12px;
+}
+
+/* ─── Settings tabs (v1.6.0) ───────────────────────────────── */
+
+.verso-settings-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 16px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.verso-settings-tab {
+  padding: 6px 14px;
+  margin-bottom: -1px;
+  font-size: 0.95em;
+  color: var(--text-muted);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  border-radius: var(--radius-s) var(--radius-s) 0 0;
+}
+
+.verso-settings-tab:hover {
+  color: var(--text-normal);
+  background-color: var(--background-modifier-hover);
+}
+
+.verso-settings-tab-active {
+  color: var(--text-normal);
+  font-weight: 600;
+  border-bottom-color: var(--interactive-accent);
+}
+
+.verso-settings-tab:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+
+.verso-settings-panel > h3:first-child {
+  margin-top: 0;
+}
+
+/* ─── Settings → Appearance: theme picker (v1.6.0) ─────────── */
+
+.verso-theme-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 10px;
+  margin: 4px 0 16px;
+}
+
+button.verso-theme-option {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  height: auto;
+  padding: 6px 6px 8px;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+  background-color: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  box-shadow: none;
+}
+
+button.verso-theme-option:hover {
+  border-color: var(--background-modifier-border-hover);
+  background-color: var(--background-modifier-hover);
+}
+
+button.verso-theme-option-selected,
+button.verso-theme-option-selected:hover {
+  border-color: var(--interactive-accent);
+  box-shadow: 0 0 0 1px var(--interactive-accent);
+}
+
+.verso-theme-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  height: 60px;
+  padding: 6px;
+  margin-bottom: 4px;
+  border-radius: var(--radius-s);
+  background-color: var(--verso-bg);
+  border: 1px solid var(--verso-line);
+  box-sizing: border-box;
+}
+
+.verso-theme-preview-card {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 4px 5px;
+  border-radius: 3px;
+  background-color: var(--verso-card);
+  border: 1px solid var(--verso-line);
+}
+
+.verso-theme-preview-spines {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.verso-theme-preview-spine {
+  width: 6px;
+  height: 22px;
+  border-radius: 1px;
+  background-color: var(--verso-cover);
+}
+
+.verso-theme-preview-spine:nth-child(2) { height: 18px; }
+.verso-theme-preview-spine:nth-child(3) { height: 24px; }
+.verso-theme-preview-spine:nth-child(4) { height: 16px; }
+
+.verso-theme-preview-lines {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 2px;
+}
+
+.verso-theme-preview-line {
+  height: 4px;
+  border-radius: 2px;
+  background-color: var(--verso-muted);
+  opacity: 0.55;
+}
+
+.verso-theme-preview-line-short {
+  width: 60%;
+}
+
+.verso-theme-preview-accent {
+  width: 40%;
+  height: 4px;
+  border-radius: 2px;
+  background-color: var(--verso-accent);
+}
+
+.verso-theme-option-name {
+  font-size: 0.9em;
+  font-weight: 600;
+  color: var(--text-normal);
+}
+
+.verso-theme-option-desc {
+  font-size: 0.75em;
+  line-height: 1.3;
+  color: var(--text-muted);
 }
 
 /* ─── Add a Book modal — shell ─────────────────────────────── */
@@ -28,7 +479,7 @@
 
 .verso-modal-header {
   padding-bottom: 16px;
-  border-bottom: 1px solid var(--background-modifier-border);
+  border-bottom: 1px solid var(--verso-line);
   margin-bottom: 16px;
 }
 
@@ -68,38 +519,38 @@
 .verso-step-connector {
   flex: 1;
   height: 1px;
-  background-color: var(--background-modifier-border);
+  background-color: var(--verso-line);
   min-width: 16px;
 }
 
 /* Step states */
 
 .verso-step-upcoming .verso-step-dot {
-  background-color: var(--background-modifier-border);
-  color: var(--text-muted);
+  background-color: var(--verso-line);
+  color: var(--verso-muted);
 }
 
 .verso-step-upcoming .verso-step-label {
-  color: var(--text-muted);
+  color: var(--verso-muted);
 }
 
 .verso-step-current .verso-step-dot {
-  background-color: var(--interactive-accent);
-  color: var(--text-on-accent);
+  background-color: var(--verso-accent);
+  color: var(--verso-on-accent);
 }
 
 .verso-step-current .verso-step-label {
-  color: var(--text-normal);
+  color: var(--verso-text);
   font-weight: 600;
 }
 
 .verso-step-done .verso-step-dot {
-  background-color: var(--text-success);
-  color: var(--text-on-accent);
+  background-color: var(--verso-success);
+  color: var(--verso-on-accent);
 }
 
 .verso-step-done .verso-step-label {
-  color: var(--text-muted);
+  color: var(--verso-muted);
 }
 
 /* Body */
@@ -141,7 +592,7 @@
 }
 
 .verso-step-placeholder {
-  color: var(--text-muted);
+  color: var(--verso-muted);
   font-style: italic;
 }
 
@@ -154,7 +605,7 @@
   justify-content: space-between;
   align-items: center;
   padding-top: 16px;
-  border-top: 1px solid var(--background-modifier-border);
+  border-top: 1px solid var(--verso-line);
   margin-top: 16px;
 }
 
@@ -185,44 +636,44 @@
 
 .verso-btn-text {
   background: transparent;
-  color: var(--text-muted);
+  color: var(--verso-muted);
   border-color: transparent;
 }
 
 .verso-btn-text:hover {
-  color: var(--text-normal);
-  background-color: var(--background-modifier-hover);
+  color: var(--verso-text);
+  background-color: var(--verso-hover);
 }
 
 .verso-btn-secondary {
-  background-color: var(--background-secondary);
-  color: var(--text-normal);
-  border-color: var(--background-modifier-border);
+  background-color: var(--verso-raised);
+  color: var(--verso-text);
+  border-color: var(--verso-line);
 }
 
 .verso-btn-secondary:hover {
-  background-color: var(--background-modifier-hover);
+  background-color: var(--verso-hover);
 }
 
 .verso-btn-primary {
-  background-color: var(--interactive-accent);
-  color: var(--text-on-accent);
+  background-color: var(--verso-accent);
+  color: var(--verso-on-accent);
 }
 
 .verso-btn-primary:hover {
-  background-color: var(--interactive-accent-hover);
+  background-color: var(--verso-accent-hover);
 }
 
 .verso-btn-danger {
   background: transparent;
-  color: var(--color-red);
-  border-color: var(--background-modifier-border);
+  color: var(--verso-danger);
+  border-color: var(--verso-line);
 }
 
 .verso-btn-danger:hover {
-  background-color: var(--color-red);
-  color: white;
-  border-color: var(--color-red);
+  background-color: var(--verso-danger);
+  color: var(--verso-on-danger);
+  border-color: var(--verso-danger);
 }
 
 .verso-btn-disabled,
@@ -235,32 +686,32 @@
    this used to give every disabled button an accent background.) */
 .verso-btn-primary.verso-btn-disabled:hover,
 .verso-btn-primary:disabled:hover {
-  background-color: var(--interactive-accent);
+  background-color: var(--verso-accent);
 }
 
 .verso-btn-secondary.verso-btn-disabled:hover,
 .verso-btn-secondary:disabled:hover {
-  background-color: var(--background-secondary);
+  background-color: var(--verso-raised);
 }
 
 .verso-btn-text.verso-btn-disabled:hover,
 .verso-btn-text:disabled:hover {
   background-color: transparent;
-  color: var(--text-muted);
+  color: var(--verso-muted);
 }
 
 .verso-btn-danger.verso-btn-disabled:hover,
 .verso-btn-danger:disabled:hover {
   background-color: transparent;
-  color: var(--color-red);
-  border-color: var(--background-modifier-border);
+  color: var(--verso-danger);
+  border-color: var(--verso-line);
 }
 
 .verso-footer-hint {
   display: flex;
   align-items: center;
   font-size: 0.8em;
-  color: var(--text-muted);
+  color: var(--verso-muted);
   font-style: italic;
 }
 
@@ -270,7 +721,7 @@
   font-size: 0.75em;
   font-weight: 600;
   letter-spacing: 0.05em;
-  color: var(--text-muted);
+  color: var(--verso-muted);
   margin-bottom: 12px;
 }
 
@@ -290,13 +741,13 @@
 }
 
 .verso-field-desc {
-  color: var(--text-muted);
+  color: var(--verso-muted);
   font-size: 0.85em;
   margin-top: 2px;
 }
 
 .verso-field-error {
-  color: var(--text-error);
+  color: var(--verso-error);
   font-size: 0.85em;
   margin-top: 4px;
   min-height: 1.2em;
@@ -315,22 +766,22 @@
 .verso-field-label {
   font-size: 0.85em;
   font-weight: 600;
-  color: var(--text-normal);
+  color: var(--verso-text);
 }
 
 .verso-input {
   padding: 6px 10px;
   border-radius: var(--radius-s);
-  border: 1px solid var(--background-modifier-border);
-  background-color: var(--background-primary);
-  color: var(--text-normal);
+  border: 1px solid var(--verso-line);
+  background-color: var(--verso-bg);
+  color: var(--verso-text);
   font-size: 0.95em;
   height: auto;
 }
 
 .verso-input:focus {
   outline: none;
-  border-color: var(--interactive-accent);
+  border-color: var(--verso-accent);
 }
 
 .verso-color-swatch-row {
@@ -340,6 +791,7 @@
 }
 
 .verso-color-swatch {
+  background-color: var(--verso-cover);
   width: 28px;
   height: 28px;
   border-radius: 50%;
@@ -352,16 +804,16 @@
 }
 
 .verso-color-swatch:hover {
-  border-color: var(--background-modifier-border);
+  border-color: var(--verso-line);
 }
 
 .verso-color-swatch-selected {
-  border-color: var(--text-normal);
+  border-color: var(--verso-text);
 }
 
 .verso-color-swatch-selected::after {
   content: '✓';
-  color: var(--background-primary);
+  color: var(--verso-bg);
   font-size: 13px;
   font-weight: 700;
   text-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
@@ -371,7 +823,7 @@
 
 .verso-field-indent {
   padding-left: 16px;
-  border-left: 2px solid var(--background-modifier-border);
+  border-left: 2px solid var(--verso-line);
 }
 
 .verso-field-toggle {
@@ -410,17 +862,9 @@
   gap: 16px;
   align-items: center;
   padding: 12px;
-  border: 1px solid var(--background-modifier-border);
+  border: 1px solid var(--verso-line);
   border-radius: var(--radius-m);
-  background-color: var(--background-secondary);
-}
-
-.verso-confirm-cover {
-  width: 48px;
-  height: 64px;
-  border-radius: var(--radius-s);
-  flex-shrink: 0;
-  border: 1px solid var(--background-modifier-border);
+  background-color: var(--verso-raised);
 }
 
 .verso-confirm-book-info {
@@ -435,18 +879,18 @@
 }
 
 .verso-confirm-author {
-  color: var(--text-muted);
+  color: var(--verso-muted);
 }
 
 .verso-confirm-meta {
-  color: var(--text-muted);
+  color: var(--verso-muted);
   font-size: 0.85em;
 }
 
 .verso-summary-table {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--background-modifier-border);
+  border: 1px solid var(--verso-line);
   border-radius: var(--radius-m);
   overflow: hidden;
 }
@@ -455,7 +899,7 @@
   display: flex;
   justify-content: space-between;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--background-modifier-border);
+  border-bottom: 1px solid var(--verso-line);
 }
 
 .verso-summary-row:last-child {
@@ -463,7 +907,7 @@
 }
 
 .verso-summary-label {
-  color: var(--text-muted);
+  color: var(--verso-muted);
   font-size: 0.9em;
 }
 
@@ -476,19 +920,19 @@
   margin-top: 12px;
   padding: 10px 12px;
   border-radius: var(--radius-m);
-  background-color: color-mix(in srgb, var(--color-green) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--color-green) 28%, transparent);
-  color: var(--text-normal);
+  background-color: color-mix(in srgb, var(--verso-ok) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--verso-ok) 28%, transparent);
+  color: var(--verso-text);
   font-size: 0.9em;
 }
 
 .verso-pace-note-warning {
-  background-color: color-mix(in srgb, var(--color-red) 12%, transparent);
-  border-color: color-mix(in srgb, var(--color-red) 28%, transparent);
+  background-color: color-mix(in srgb, var(--verso-danger) 12%, transparent);
+  border-color: color-mix(in srgb, var(--verso-danger) 28%, transparent);
 }
 
 .verso-chunk-preview-card {
-  border: 1px solid var(--background-modifier-border);
+  border: 1px solid var(--verso-line);
   border-radius: var(--radius-m);
   padding: 10px 12px;
   margin-bottom: 8px;
@@ -497,7 +941,7 @@
 .verso-chunk-preview-header {
   font-size: 0.8em;
   font-weight: 600;
-  color: var(--text-muted);
+  color: var(--verso-muted);
   margin-bottom: 4px;
 }
 
@@ -506,7 +950,7 @@
 }
 
 .verso-preview-middle-note {
-  color: var(--text-muted);
+  color: var(--verso-muted);
   font-size: 0.85em;
   font-style: italic;
   text-align: center;
@@ -537,7 +981,7 @@
   width: 64px;
   height: 64px;
   border-radius: 50%;
-  background-color: var(--background-secondary);
+  background-color: var(--verso-raised);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -549,7 +993,7 @@
 }
 
 .verso-empty-description {
-  color: var(--text-muted);
+  color: var(--verso-muted);
   margin: 0;
   line-height: 1.5;
 }
@@ -558,45 +1002,6 @@
   display: flex;
   gap: 12px;
   margin-top: 8px;
-}
-
-/* ─── Dashboard view — stat cards ──────────────────────────── */
-
-.verso-stat-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 12px;
-  margin-bottom: 24px;
-}
-
-.verso-stat-card {
-  background-color: var(--background-secondary);
-  border-radius: var(--radius-m);
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.verso-stat-label {
-  color: var(--text-muted);
-  font-size: 0.85em;
-}
-
-.verso-stat-value {
-  font-size: 1.6em;
-  font-weight: 600;
-}
-
-.verso-stat-subtext {
-  color: var(--text-muted);
-  font-size: 0.8em;
-}
-
-@media (max-width: 700px) {
-  .verso-stat-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
 }
 
 /* ─── Dashboard view — today's reading ─────────────────────── */
@@ -612,14 +1017,14 @@
 
 .verso-today-row-complete:hover {
   opacity: 1;
-  background-color: var(--background-modifier-hover);
+  background-color: var(--verso-hover);
 }
 
 .verso-today-checkbox {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  border: 2px solid var(--background-modifier-border);
+  border: 2px solid var(--verso-line);
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -628,9 +1033,9 @@
 }
 
 .verso-today-checkbox-checked {
-  background-color: var(--text-success);
-  border-color: var(--text-success);
-  color: var(--text-on-accent);
+  background-color: var(--verso-success);
+  border-color: var(--verso-success);
+  color: var(--verso-on-accent);
 }
 
 .verso-today-info {
@@ -649,7 +1054,7 @@
 }
 
 .verso-today-pages {
-  color: var(--text-muted);
+  color: var(--verso-muted);
   font-size: 0.9em;
 }
 
@@ -661,28 +1066,28 @@
 }
 
 .verso-badge-behind {
-  background-color: color-mix(in srgb, var(--color-red) 15%, transparent);
-  color: var(--color-red);
+  background-color: color-mix(in srgb, var(--verso-danger) 15%, transparent);
+  color: var(--verso-danger);
 }
 
 .verso-badge-on-track {
-  background-color: color-mix(in srgb, var(--color-green) 15%, transparent);
-  color: var(--color-green);
+  background-color: color-mix(in srgb, var(--verso-ok) 15%, transparent);
+  color: var(--verso-ok);
 }
 
 .verso-badge-behind-soft {
-  background-color: color-mix(in srgb, var(--color-orange) 16%, transparent);
-  color: var(--color-orange);
+  background-color: color-mix(in srgb, var(--verso-warn) 16%, transparent);
+  color: var(--verso-warn);
 }
 
 .verso-badge-planned {
-  background-color: var(--background-modifier-border);
-  color: var(--text-muted);
+  background-color: var(--verso-line);
+  color: var(--verso-muted);
 }
 
 .verso-badge-complete {
-  background-color: color-mix(in srgb, var(--interactive-accent) 15%, transparent);
-  color: var(--interactive-accent);
+  background-color: color-mix(in srgb, var(--verso-accent) 15%, transparent);
+  color: var(--verso-accent);
 }
 
 /* Same neutral register as .verso-badge-planned/.verso-badge-not-started —
@@ -691,16 +1096,16 @@
    stopped, which is a fact to note, not an alarm to raise. See Verso
    future-works §1.1 for why this replaced the old missed-day/page counters. */
 .verso-badge-off-pace {
-  background-color: var(--background-modifier-border);
-  color: var(--text-muted);
+  background-color: var(--verso-line);
+  color: var(--verso-muted);
 }
 
 /* Same neutral register as .verso-badge-not-started (nothing's wrong, it just
    hasn't begun yet) — distinguished from it by label text only ("Starts
    {date}" vs "Planned"), not by color, since both are "not active" states. */
 .verso-badge-not-started {
-  background-color: var(--background-modifier-border);
-  color: var(--text-muted);
+  background-color: var(--verso-line);
+  color: var(--verso-muted);
 }
 
 /* ─── Dashboard view — book progress ───────────────────────── */
@@ -712,7 +1117,7 @@
 }
 
 .verso-progress-card {
-  border: 1px solid var(--background-modifier-border);
+  border: 1px solid var(--verso-line);
   border-radius: var(--radius-m);
   padding: 14px 16px;
 }
@@ -737,12 +1142,12 @@
 }
 
 .verso-dashboard-card-chunk-row .verso-today-checkbox:hover {
-  border-color: var(--interactive-accent);
+  border-color: var(--verso-accent);
 }
 
 .verso-dashboard-card-chunk-row .verso-today-checkbox-checked:hover {
-  background-color: var(--text-success);
-  border-color: var(--text-success);
+  background-color: var(--verso-success);
+  border-color: var(--verso-success);
   opacity: 0.8;
 }
 
@@ -769,14 +1174,14 @@
 }
 
 .verso-progress-author {
-  color: var(--text-muted);
+  color: var(--verso-muted);
   font-size: 0.85em;
   font-style: italic;
   margin-top: 2px;
 }
 
 .verso-progress-meta {
-  color: var(--text-muted);
+  color: var(--verso-muted);
   font-size: 0.85em;
   margin-top: 2px;
 }
@@ -791,7 +1196,7 @@
   flex: 1;
   height: 8px;
   border-radius: 999px;
-  background-color: var(--background-modifier-border);
+  background-color: var(--verso-line);
   overflow: hidden;
 }
 
@@ -801,35 +1206,35 @@
 }
 
 .verso-bar-on-track {
-  background-color: var(--text-success);
+  background-color: var(--verso-success);
 }
 
 .verso-bar-behind {
-  background-color: var(--text-warning);
+  background-color: var(--verso-warn-text);
 }
 
 .verso-bar-at-risk {
-  background-color: var(--text-error);
+  background-color: var(--verso-error);
 }
 
 .verso-bar-planned {
-  background-color: var(--background-modifier-border);
+  background-color: var(--verso-line);
 }
 
 /* No active pace to color-code once frozen — real progress still shows
    (per §1.1's "the app can know about the pages read and still not care
    about the missed schedule" framing), but neutral, not red/orange/green. */
 .verso-bar-off-pace {
-  background-color: var(--background-modifier-border);
+  background-color: var(--verso-line);
 }
 
 .verso-bar-complete {
-  background-color: var(--interactive-accent);
+  background-color: var(--verso-accent);
 }
 
 .verso-progress-percent {
   font-size: 0.85em;
-  color: var(--text-muted);
+  color: var(--verso-muted);
   min-width: 36px;
   text-align: right;
 }
@@ -837,7 +1242,7 @@
 .verso-progress-catchup {
   margin-top: 8px;
   font-size: 0.85em;
-  color: var(--text-muted);
+  color: var(--verso-muted);
 }
 
 /* ─── Clickable progress card ──────────────────────────────── */
@@ -847,7 +1252,7 @@
 }
 
 .verso-progress-card-clickable:hover {
-  background-color: var(--background-modifier-hover);
+  background-color: var(--verso-hover);
 }
 
 /* ─── Book View ────────────────────────────────────────────── */
@@ -867,9 +1272,9 @@
   align-items: center;
   padding: 4px 12px;
   border-radius: 999px;
-  border: 1px solid var(--background-modifier-border);
-  background-color: var(--background-secondary);
-  color: var(--text-muted);
+  border: 1px solid var(--verso-line);
+  background-color: var(--verso-raised);
+  color: var(--verso-muted);
   font-size: 0.85em;
   cursor: pointer;
   text-decoration: none;
@@ -877,9 +1282,9 @@
 }
 
 .verso-book-back-link:hover {
-  color: var(--text-normal);
-  background-color: var(--background-modifier-hover);
-  border-color: var(--interactive-accent);
+  color: var(--verso-text);
+  background-color: var(--verso-hover);
+  border-color: var(--verso-accent);
 }
 
 .verso-book-header {
@@ -889,11 +1294,12 @@
 }
 
 .verso-book-cover {
+  background-color: var(--verso-cover);
   width: 56px;
   height: 76px;
   border-radius: var(--radius-s);
   flex-shrink: 0;
-  border: 1px solid var(--background-modifier-border);
+  border: 1px solid var(--verso-line);
 }
 
 .verso-book-info {
@@ -905,7 +1311,7 @@
 }
 
 .verso-book-subtitle {
-  color: var(--text-muted);
+  color: var(--verso-muted);
   margin-bottom: 12px;
 }
 
@@ -919,7 +1325,7 @@
 
 .verso-book-progress-text {
   font-size: 0.9em;
-  color: var(--text-muted);
+  color: var(--verso-muted);
 }
 
 .verso-book-actions {
@@ -961,15 +1367,15 @@
   gap: 6px;
   padding: 8px 8px 12px 8px;
   margin: 16px 0 20px 0;
-  background-color: var(--background-secondary);
+  background-color: var(--verso-raised);
   border-radius: var(--radius-m);
-  border-bottom: 3px solid var(--background-modifier-border);
+  border-bottom: 3px solid var(--verso-line);
 }
 
 .verso-library-tab {
   padding: 6px 16px;
   font-size: 0.9em;
-  color: var(--text-muted);
+  color: var(--verso-muted);
   cursor: pointer;
   border-radius: var(--radius-s) var(--radius-s) 2px 2px;
   background-color: transparent;
@@ -977,19 +1383,19 @@
 }
 
 .verso-library-tab:hover {
-  color: var(--text-normal);
-  background-color: var(--background-modifier-hover);
+  color: var(--verso-text);
+  background-color: var(--verso-hover);
 }
 
 .verso-library-tab-active {
-  color: var(--text-on-accent);
+  color: var(--verso-on-accent);
   font-weight: 600;
-  background-color: var(--interactive-accent);
+  background-color: var(--verso-accent);
 }
 
 .verso-library-tab-active:hover {
-  background-color: var(--interactive-accent-hover);
-  color: var(--text-on-accent);
+  background-color: var(--verso-accent-hover);
+  color: var(--verso-on-accent);
 }
 
 /* ─── Library view — book lists ─────────────────────────────── */
@@ -1006,7 +1412,7 @@
   align-items: center;
   gap: 12px;
   padding: 10px 14px;
-  border: 1px solid var(--background-modifier-border);
+  border: 1px solid var(--verso-line);
   border-radius: var(--radius-m);
 }
 
@@ -1015,15 +1421,16 @@
 }
 
 .verso-library-row-clickable:hover {
-  background-color: var(--background-modifier-hover);
+  background-color: var(--verso-hover);
 }
 
 .verso-library-cover {
+  background-color: var(--verso-cover);
   width: 32px;
   height: 44px;
   border-radius: var(--radius-s);
   flex-shrink: 0;
-  border: 1px solid var(--background-modifier-border);
+  border: 1px solid var(--verso-line);
 }
 
 .verso-library-info {
@@ -1037,14 +1444,14 @@
 }
 
 .verso-library-author {
-  color: var(--text-muted);
+  color: var(--verso-muted);
   font-size: 0.85em;
   font-style: italic;
   margin-top: 2px;
 }
 
 .verso-library-meta {
-  color: var(--text-muted);
+  color: var(--verso-muted);
   font-size: 0.85em;
   margin-top: 2px;
 }
@@ -1060,7 +1467,7 @@
 /* ─── Confirm Modal ────────────────────────────────────────── */
 
 .verso-confirm-body {
-  color: var(--text-muted);
+  color: var(--verso-muted);
   line-height: 1.5;
 }
 
@@ -1087,7 +1494,7 @@
 }
 
 .verso-today-sidebar-empty {
-  color: var(--text-muted);
+  color: var(--verso-muted);
   font-size: 0.85em;
   padding: 12px 4px;
 }
@@ -1103,7 +1510,7 @@
   align-items: flex-start;
   gap: 8px;
   padding: 6px;
-  border: 1px solid var(--background-modifier-border);
+  border: 1px solid var(--verso-line);
   border-radius: var(--radius-s);
 }
 
@@ -1136,7 +1543,7 @@
 
 .verso-today-sidebar-label {
   font-size: 0.8em;
-  color: var(--text-muted);
+  color: var(--verso-muted);
 }
 
 .verso-today-sidebar-row .verso-today-checkbox {
@@ -1153,18 +1560,18 @@
 }
 
 .verso-today-sidebar-row:not(.verso-today-sidebar-row-preview) .verso-today-checkbox:hover {
-  border-color: var(--interactive-accent);
+  border-color: var(--verso-accent);
 }
 
 .verso-today-sidebar-row:not(.verso-today-sidebar-row-preview) .verso-today-checkbox-checked:hover {
-  background-color: var(--text-success);
-  border-color: var(--text-success);
+  background-color: var(--verso-success);
+  border-color: var(--verso-success);
   opacity: 0.8;
 }
 
 /* Keyboard focus ring for the reading checkboxes. (v1.3.2) */
 .verso-today-checkbox:focus-visible {
-  outline: 2px solid var(--interactive-accent);
+  outline: 2px solid var(--verso-accent);
   outline-offset: 2px;
 }
 
@@ -1178,6 +1585,7 @@
 }
 
 .verso-complete-cover {
+  background-color: var(--verso-cover);
   width: 48px;
   height: 64px;
   border-radius: var(--radius-s);
@@ -1193,7 +1601,7 @@
 
 .verso-complete-meta {
   font-size: 0.85em;
-  color: var(--text-muted);
+  color: var(--verso-muted);
   margin-top: 2px;
 }
 
@@ -1207,7 +1615,7 @@
 
 .verso-complete-quote-author {
   font-size: 0.85em;
-  color: var(--text-muted);
+  color: var(--verso-muted);
   margin-bottom: 16px;
 }
 
@@ -1220,20 +1628,20 @@
 }
 
 .verso-complete-note-rescheduled {
-  background-color: var(--background-modifier-border);
-  border-left: 2px solid var(--text-muted);
-  color: var(--text-muted);
+  background-color: var(--verso-line);
+  border-left: 2px solid var(--verso-muted);
+  color: var(--verso-muted);
 }
 
 .verso-complete-note-early {
-  background-color: color-mix(in srgb, var(--color-green) 12%, transparent);
-  border-left: 2px solid var(--color-green);
-  color: var(--text-normal);
+  background-color: color-mix(in srgb, var(--verso-ok) 12%, transparent);
+  border-left: 2px solid var(--verso-ok);
+  color: var(--verso-text);
 }
 
 .verso-complete-shelf-label {
   font-size: 0.75em;
-  color: var(--text-muted);
+  color: var(--verso-muted);
   margin-bottom: 8px;
 }
 
@@ -1242,13 +1650,14 @@
   align-items: flex-end;
   gap: 6px;
   padding: 12px 12px 14px;
-  background-color: var(--background-secondary);
+  background-color: var(--verso-raised);
   border-radius: var(--radius-m);
   min-height: 56px;
   flex-wrap: wrap;
 }
 
 .verso-complete-spine {
+  background-color: var(--verso-cover);
   width: 16px;
   height: 48px;
   border-radius: 2px;
@@ -1256,13 +1665,13 @@
 }
 
 .verso-complete-spine-newest {
-  outline: 2px solid var(--interactive-accent);
+  outline: 2px solid var(--verso-accent);
   outline-offset: 1px;
 }
 
 .verso-complete-shelf-count {
   font-size: 0.8em;
-  color: var(--text-muted);
+  color: var(--verso-muted);
   margin-top: 8px;
 }
 
@@ -1281,8 +1690,8 @@
   padding: 12px 18px;
   border: none;
   border-radius: 8px;
-  background: var(--interactive-accent);
-  color: var(--text-on-accent);
+  background: var(--verso-accent);
+  color: var(--verso-on-accent);
   text-align: center;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
   transition: opacity 0.3s ease;
@@ -1307,7 +1716,7 @@
 }
 
 .verso-field-warning {
-  color: var(--text-warning);
+  color: var(--verso-warn-text);
   font-size: 0.85em;
 }
 
@@ -1350,11 +1759,12 @@
   align-items: center;
   gap: 10px;
   padding: 6px 8px;
-  border: 1px solid var(--background-modifier-border);
+  border: 1px solid var(--verso-line);
   border-radius: var(--radius-m);
 }
 
 .verso-up-next-cover {
+  background-color: var(--verso-cover);
   width: 10px;
   align-self: stretch;
   border-radius: 2px;
@@ -1375,7 +1785,7 @@
 
 .verso-up-next-meta {
   font-size: 0.8em;
-  color: var(--text-muted);
+  color: var(--verso-muted);
 }
 
 .verso-up-next-label {
@@ -1383,7 +1793,7 @@
 }
 
 .verso-progress-no-reading {
-  color: var(--text-muted);
+  color: var(--verso-muted);
   font-size: 0.85em;
   font-style: italic;
   margin-top: 2px;
@@ -1398,7 +1808,7 @@
 /* Keyboard focus ring for "Log reading" and "Log more pages", matching
    the reading checkboxes. (v1.4.1) */
 .verso-log-reading-link:focus-visible {
-  outline: 2px solid var(--interactive-accent);
+  outline: 2px solid var(--verso-accent);
   outline-offset: 2px;
   border-radius: var(--radius-s);
 }
@@ -1409,14 +1819,14 @@
 }
 
 .verso-dashboard-days-off {
-  color: var(--text-muted);
+  color: var(--verso-muted);
   font-size: 0.85em;
   margin: -4px 0 12px;
   cursor: pointer;
 }
 
 .verso-dashboard-days-off:hover {
-  color: var(--text-normal);
+  color: var(--verso-text);
 }
 
 .verso-days-off-list {
@@ -1431,7 +1841,7 @@
   align-items: center;
   gap: 10px;
   padding: 6px 8px;
-  border: 1px solid var(--background-modifier-border);
+  border: 1px solid var(--verso-line);
   border-radius: var(--radius-m);
 }
 
@@ -1447,9 +1857,9 @@
   line-height: 1.6;
   vertical-align: middle;
   white-space: nowrap;
-  color: var(--text-muted);
-  background-color: var(--background-modifier-hover);
-  border: 1px solid var(--background-modifier-border);
+  color: var(--verso-muted);
+  background-color: var(--verso-hover);
+  border: 1px solid var(--verso-line);
 }
 
 /* At the end of the Library tab bar. */
@@ -1473,6 +1883,760 @@
 /* Paused (v1.5.1): the same neutral register as not-started and off-pace.
    Nothing's wrong; the book is set aside until it's resumed. */
 .verso-badge-paused {
-  background-color: var(--background-modifier-border);
-  color: var(--text-muted);
+  background-color: var(--verso-line);
+  color: var(--verso-muted);
+}
+
+/* ═══ Face-lift (v1.6.0) ═══════════════════════════════════════ */
+
+/* ── One book cover, everywhere ─────────────────────────────────
+ * The book's color, a darker spine edge down the left, and the cover
+ * picture on top when there is one. */
+.verso-cover {
+  position: relative;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 2px 4px 4px 2px;
+  background-color: var(--verso-cover);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+
+.verso-cover::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 5px;
+  background: linear-gradient(to right, rgba(0, 0, 0, 0.30), rgba(0, 0, 0, 0.06));
+  pointer-events: none;
+}
+
+.verso-cover-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.verso-cover-card { width: 44px; height: 62px; }
+.verso-cover-page { width: 72px; height: 102px; }
+.verso-cover-row { width: 32px; height: 45px; }
+
+/* ── Pills: the one button style ──────────────────────────────── */
+.verso-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--verso-line);
+  background-color: var(--verso-card);
+  color: var(--verso-text);
+  font-size: 0.85em;
+  line-height: 1.5;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.1s ease, border-color 0.1s ease;
+}
+
+.verso-pill:hover {
+  color: var(--verso-text);
+  border-color: var(--verso-muted);
+  background-color: var(--verso-hover);
+}
+
+.verso-pill-primary,
+.verso-pill-primary:hover {
+  color: var(--verso-on-accent);
+  border-color: transparent;
+  font-weight: 600;
+  background-color: var(--verso-accent);
+}
+
+.verso-pill-primary:hover {
+  background-color: var(--verso-accent-hover);
+}
+
+.verso-pill:focus-visible {
+  outline: 2px solid var(--verso-accent);
+  outline-offset: 2px;
+}
+
+/* ── Dashboard header: "Reading" and today's date ─────────────── */
+.verso-dash-header {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 16px;
+  margin-bottom: 8px;
+}
+
+.verso-dash-date {
+  color: var(--verso-muted);
+  font-size: 0.9em;
+  margin-top: 2px;
+}
+
+.verso-dash-header .verso-dashboard-header-actions {
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
+/* ── Summary strip ────────────────────────────────────────────── */
+.verso-summary {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 12px;
+  margin: 12px 0 8px;
+  padding: 12px 0;
+  border-radius: var(--radius-m);
+  background-color: var(--verso-raised);
+}
+
+.verso-summary-item {
+  flex: 1 1 150px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 0 16px;
+}
+
+.verso-summary-item + .verso-summary-item {
+  border-left: 1px solid var(--verso-line);
+}
+
+.verso-summary .verso-summary-value {
+  font-size: 1.45em;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.verso-summary .verso-summary-lead .verso-summary-value {
+  font-size: 1.9em;
+}
+
+.verso-summary .verso-summary-label {
+  font-size: 0.85em;
+}
+
+.verso-summary .verso-summary-sub {
+  font-size: 0.78em;
+  color: var(--verso-muted);
+}
+
+/* This year's finished books, standing on a shelf line in the accent. */
+.verso-summary-shelf {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 64px;
+  max-width: 100%;
+  width: fit-content;
+  height: 34px;
+  margin-bottom: 4px;
+  overflow: hidden;
+  border-bottom: 2px solid color-mix(in srgb, var(--verso-accent) 60%, var(--verso-line));
+}
+
+.verso-summary-spine {
+  flex-shrink: 0;
+  width: 7px;
+  border-radius: 1px 1px 0 0;
+  background-color: var(--verso-cover);
+}
+
+/* Phones: keep the three figures side by side in one short row, so the
+ * book cards start higher up the screen (was stacked, 2026-12-28). */
+@media (max-width: 480px) {
+  .verso-summary {
+    flex-wrap: nowrap;
+    margin: 8px 0 4px;
+    padding: 10px 0;
+  }
+  .verso-summary-item {
+    flex: 1 1 0;
+    justify-content: flex-start;
+    gap: 1px;
+    padding: 0 10px;
+  }
+  .verso-summary .verso-summary-value {
+    font-size: 1.2em;
+  }
+  .verso-summary .verso-summary-lead .verso-summary-value {
+    font-size: 1.2em;
+  }
+  .verso-summary .verso-summary-label {
+    font-size: 0.75em;
+    line-height: 1.25;
+  }
+  .verso-summary .verso-summary-sub {
+    font-size: 0.7em;
+    line-height: 1.25;
+  }
+  .verso-summary-shelf {
+    min-width: 0;
+    height: 22px;
+    margin-bottom: 2px;
+  }
+  .verso-summary-spine {
+    width: 5px;
+    max-height: 22px;
+  }
+}
+
+/* ── Book card ────────────────────────────────────────────────── */
+.verso-book-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background-color: var(--verso-card);
+  transition: border-color 0.1s ease;
+}
+
+.verso-book-card.verso-progress-card-clickable:hover {
+  background-color: var(--verso-card);
+  border-color: var(--verso-muted);
+}
+
+.verso-card-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.verso-card-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.verso-card-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.verso-card-title {
+  min-width: 0;
+  font-size: 1.12em;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.verso-card-title-row .verso-badge {
+  flex-shrink: 0;
+  margin-top: 2px;
+  white-space: nowrap;
+}
+
+.verso-card-author {
+  margin-top: 2px;
+  font-size: 0.88em;
+  color: var(--verso-muted);
+}
+
+.verso-card-meta {
+  margin-top: 2px;
+  font-size: 0.8em;
+  color: var(--verso-muted);
+}
+
+.verso-card-meta .verso-location-tag:first-child {
+  margin-left: 0;
+}
+
+/* Today's reading: the card's only colored block, tinted from the cover. */
+.verso-band {
+  padding: 8px 10px;
+  border-radius: var(--radius-m);
+  background-color: color-mix(in srgb, var(--verso-cover) var(--verso-tint), var(--verso-card));
+}
+
+.verso-band + .verso-band {
+  margin-top: -4px;
+}
+
+.verso-band-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.verso-band-range {
+  font-size: 1.05em;
+  font-weight: 700;
+}
+
+.verso-band-pages {
+  font-size: 0.88em;
+  color: var(--verso-muted);
+}
+
+.verso-band .verso-location-tag {
+  margin-left: auto;
+}
+
+.verso-band .verso-today-checkbox {
+  cursor: pointer;
+  background-color: var(--verso-card);
+  transition: border-color 0.1s ease, background-color 0.1s ease;
+}
+
+.verso-band .verso-today-checkbox:hover {
+  border-color: var(--verso-accent);
+}
+
+.verso-band .verso-today-checkbox-checked,
+.verso-band .verso-today-checkbox-checked:hover {
+  background-color: var(--verso-success);
+  border-color: var(--verso-success);
+}
+
+.verso-band .verso-today-checkbox-checked:hover {
+  opacity: 0.8;
+}
+
+/* Done: the band turns neutral and the range is struck through. */
+.verso-band-done {
+  background-color: var(--verso-raised);
+}
+
+.verso-band-done .verso-band-range {
+  font-weight: 600;
+  color: var(--verso-muted);
+  text-decoration: line-through;
+}
+
+.verso-band-sub {
+  margin: 6px 0 0 34px;
+  font-size: 0.85em;
+  color: var(--verso-muted);
+}
+
+.verso-card-note {
+  font-size: 0.85em;
+  color: var(--verso-muted);
+}
+
+/* How am I doing: a bar in the book's own color. */
+.verso-card-progress {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.verso-card-progress .verso-progress-bar-track {
+  min-width: 120px;
+  height: 6px;
+}
+
+:is(.verso-book-card, .verso-book-view) .verso-progress-bar-fill {
+  background-color: color-mix(in srgb, var(--verso-cover) 75%, var(--verso-text));
+}
+
+/* Off pace and paused stay neutral, as before. */
+:is(.verso-book-card, .verso-book-view) .verso-progress-bar-fill:is(.verso-bar-off-pace, .verso-bar-planned) {
+  background-color: var(--verso-muted);
+  opacity: 0.45;
+}
+
+.verso-card-progress-text {
+  font-size: 0.82em;
+  color: var(--verso-muted);
+  white-space: nowrap;
+}
+
+.verso-book-card .verso-progress-catchup {
+  margin-top: -4px;
+}
+
+/* ── Edit book: cover picture row ─────────────────────────────── */
+.verso-cover-field-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.verso-cover-field-side {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.verso-cover-field-name {
+  font-size: 0.85em;
+  color: var(--verso-muted);
+  overflow-wrap: anywhere;
+}
+
+.verso-cover-field-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Cover picture on a finished or archived book's page (v1.6.0). */
+.verso-book-cover-editor {
+  margin: 14px 0 4px;
+  max-width: 420px;
+}
+
+/* Dropdown lists: Windows draws the open list itself, white by default,
+ * while the options take the theme's (light) text color. Give the list
+ * the theme's colors too. (v1.6.0) */
+.verso-themed:not([data-verso-theme="obsidian"]) select option,
+.verso-themed:not([data-verso-theme="obsidian"]) select optgroup {
+  background-color: var(--verso-card);
+  color: var(--verso-text);
+}
+
+.verso-themed:not([data-verso-theme="obsidian"]) select option:checked {
+  background-color: var(--verso-raised);
+}
+
+/* ═══ Phase 4 (v1.6.0) ═════════════════════════════════════════ */
+
+/* ── Pills on buttons ──────────────────────────────────────────
+ * Obsidian themes style every <button>, and so does Verso's own themed
+ * button rule; these selectors are one step stronger than both. */
+.verso-themed :is(a, button).verso-pill,
+.verso-themed:not([data-verso-theme="obsidian"]) :is(a, button).verso-pill {
+  height: auto;
+  padding: 4px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--verso-line);
+  background: var(--verso-card);
+  color: var(--verso-text);
+  font-size: 0.85em;
+  font-weight: 500;
+  line-height: 1.5;
+  box-shadow: none;
+  filter: none;
+  cursor: pointer;
+}
+
+.verso-themed :is(a, button).verso-pill:hover,
+.verso-themed:not([data-verso-theme="obsidian"]) :is(a, button).verso-pill:hover {
+  border-color: var(--verso-muted);
+  background: var(--verso-hover);
+  color: var(--verso-text);
+}
+
+.verso-themed :is(a, button).verso-pill-primary,
+.verso-themed:not([data-verso-theme="obsidian"]) :is(a, button).verso-pill-primary {
+  border-color: transparent;
+  background: var(--verso-accent);
+  color: var(--verso-on-accent);
+  font-weight: 600;
+}
+
+.verso-themed :is(a, button).verso-pill-primary:hover,
+.verso-themed:not([data-verso-theme="obsidian"]) :is(a, button).verso-pill-primary:hover {
+  border-color: transparent;
+  background: var(--verso-accent-hover);
+  color: var(--verso-on-accent);
+}
+
+.verso-themed :is(a, button).verso-pill-quiet,
+.verso-themed:not([data-verso-theme="obsidian"]) :is(a, button).verso-pill-quiet {
+  border-color: transparent;
+  background: transparent;
+  color: var(--verso-muted);
+}
+
+.verso-themed :is(a, button).verso-pill-quiet:hover,
+.verso-themed:not([data-verso-theme="obsidian"]) :is(a, button).verso-pill-quiet:hover {
+  border-color: transparent;
+  background: var(--verso-hover);
+  color: var(--verso-text);
+}
+
+.verso-themed :is(a, button).verso-pill-danger,
+.verso-themed:not([data-verso-theme="obsidian"]) :is(a, button).verso-pill-danger {
+  background: transparent;
+  color: var(--verso-danger);
+}
+
+.verso-themed :is(a, button).verso-pill-danger:hover,
+.verso-themed:not([data-verso-theme="obsidian"]) :is(a, button).verso-pill-danger:hover {
+  border-color: var(--verso-danger);
+  background: var(--verso-danger);
+  color: var(--verso-on-danger);
+}
+
+/* ── Today sidebar ─────────────────────────────────────────────── */
+.verso-sidebar-row {
+  background-color: var(--verso-card);
+  border-left: 4px solid var(--verso-cover);
+}
+
+.verso-sidebar-range {
+  font-weight: 700;
+  color: var(--verso-text);
+}
+
+.verso-today-sidebar-row-complete .verso-sidebar-range {
+  text-decoration: line-through;
+  font-weight: 600;
+}
+
+.verso-sidebar-quiet-heading {
+  margin: 20px 0 6px;
+  font-size: 0.72em;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--verso-muted);
+}
+
+.verso-tomorrow-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.verso-tomorrow-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: 0.8em;
+  color: var(--verso-muted);
+}
+
+.verso-tomorrow-dot {
+  align-self: center;
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--verso-cover);
+}
+
+.verso-tomorrow-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.verso-tomorrow-range {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/* ── Book page ─────────────────────────────────────────────────── */
+.verso-book-view .verso-book-header {
+  gap: 18px;
+}
+
+.verso-book-view .verso-book-title {
+  line-height: 1.25;
+}
+
+.verso-book-today .verso-band + .verso-band {
+  margin-top: 6px;
+}
+
+.verso-book-today .verso-card-note {
+  margin-top: 6px;
+}
+
+/* The schedule as a quiet two-column list. */
+.verso-book-view .verso-summary-table {
+  border: none;
+  border-radius: 0;
+}
+
+.verso-book-view .verso-summary-row {
+  justify-content: flex-start;
+  gap: 16px;
+  padding: 7px 0;
+}
+
+.verso-book-view .verso-summary-label {
+  flex: 0 0 130px;
+}
+
+.verso-book-view .verso-summary-value {
+  font-weight: 400;
+}
+
+/* ── Library ───────────────────────────────────────────────────── */
+/* Tabs as an underline on a shelf line, not filled pills. */
+.verso-library-tabs {
+  align-items: flex-end;
+  gap: 2px;
+  padding: 0;
+  border-radius: 0;
+  background-color: transparent;
+  border-bottom: 2px solid var(--verso-line);
+}
+
+.verso-library-tab {
+  margin-bottom: -2px;
+  padding: 6px 14px;
+  border-radius: var(--radius-s) var(--radius-s) 0 0;
+  border-bottom: 2px solid transparent;
+}
+
+.verso-library-tab-active,
+.verso-library-tab-active:hover {
+  font-weight: 600;
+  color: var(--verso-text);
+  background-color: transparent;
+  border-bottom-color: var(--verso-accent);
+}
+
+.verso-library-filter {
+  padding-bottom: 6px;
+}
+
+.verso-library-row {
+  background-color: var(--verso-card);
+}
+
+.verso-library-row-clickable:hover {
+  background-color: var(--verso-card);
+  border-color: var(--verso-muted);
+}
+
+/* ── Add a book ────────────────────────────────────────────────── */
+/* Step dots: the accent for the current step, an accent tint once done. */
+.verso-step-done .verso-step-dot {
+  background-color: color-mix(in srgb, var(--verso-accent) 22%, transparent);
+  color: var(--verso-accent);
+}
+
+/* The form with a live preview beside it. */
+.verso-find-layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+}
+
+.verso-find-layout > .verso-form {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.verso-find-preview {
+  position: sticky;
+  top: 0;
+  flex: 0 0 150px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px;
+  border-radius: var(--radius-m);
+  background-color: var(--verso-raised);
+}
+
+.verso-find-preview .verso-section-label {
+  margin-bottom: 4px;
+}
+
+.verso-find-preview-title {
+  margin-top: 4px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.verso-find-preview-author {
+  font-size: 0.85em;
+  color: var(--verso-muted);
+  overflow-wrap: anywhere;
+}
+
+.verso-find-preview-empty {
+  opacity: 0.45;
+}
+
+.verso-find-preview-remove {
+  font-size: 0.8em;
+}
+
+/* Phones: no room beside the form. */
+@media (max-width: 560px) {
+  .verso-find-preview {
+    display: none;
+  }
+}
+
+.is-phone .verso-find-preview {
+  display: none;
+}
+
+/* Secondary text inside an unfinished band (page count, location) sits
+ * closer to the main text color: a light cover tinted into a dark theme's
+ * card leaves the usual grey too faint (contrast checked 2026-12-27). */
+.verso-band:not(.verso-band-done) :is(.verso-band-pages, .verso-location-tag) {
+  color: color-mix(in srgb, var(--verso-muted) 30%, var(--verso-text));
+}
+
+/* ─── Find covers (v1.6.0) ─────────────────────────────────── */
+
+.verso-find-covers-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 55vh;
+  overflow-y: auto;
+  margin: 8px 0 12px;
+}
+
+.verso-find-covers-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: var(--radius-s);
+  cursor: pointer;
+}
+
+.verso-find-covers-row:hover {
+  background-color: var(--verso-raised);
+}
+
+.verso-find-covers-row input[type="checkbox"] {
+  flex-shrink: 0;
+  margin: 0;
+}
+
+.verso-find-covers-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.verso-find-covers-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.verso-find-covers-note {
+  color: var(--verso-muted);
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+}
+
+/* ─── Reduced motion (v1.6.0) ──────────────────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  [class*="verso-"],
+  [class*="verso-"]::before,
+  [class*="verso-"]::after {
+    transition: none !important;
+    animation: none !important;
+  }
 }
