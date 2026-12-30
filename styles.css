@@ -2640,3 +2640,238 @@ button.verso-theme-option-selected:hover {
     --verso-speed-slow: 0s;
   }
 }
+
+/* ─── Your year in reading (v1.6.1) ─────────────────────────── */
+
+/* Completed tab: a heading for each year finished. */
+.verso-library-year-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 20px 0 8px;
+}
+.verso-library-year-heading:first-child {
+  margin-top: 0;
+}
+.verso-library-year {
+  font-weight: 700;
+  font-size: 1.05em;
+}
+.verso-library-year-count {
+  font-size: 0.85em;
+  color: var(--verso-muted);
+}
+
+/* Year tab. */
+.verso-year-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+.verso-year-title {
+  margin: 0;
+}
+.verso-year-select {
+  width: auto;
+}
+
+.verso-year-figures {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 0;
+  padding: 12px 0;
+  border-radius: var(--radius-m);
+  background-color: var(--verso-raised);
+}
+.verso-year-figure {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 16px;
+}
+.verso-year-figure + .verso-year-figure {
+  border-left: 1px solid var(--verso-line);
+}
+.verso-year-value {
+  font-size: 1.45em;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.verso-year-label {
+  font-size: 0.85em;
+}
+.verso-year-sub {
+  font-size: 0.78em;
+  color: var(--verso-muted);
+}
+
+.verso-year-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 8px;
+}
+.verso-year-tile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px 8px 12px;
+  border: 1px solid var(--verso-line);
+  border-left: 5px solid var(--verso-cover);
+  border-radius: var(--radius-m);
+  background-color: var(--verso-card);
+  cursor: pointer;
+}
+.verso-year-tile:hover {
+  border-color: var(--verso-muted);
+  border-left-color: var(--verso-cover);
+}
+.verso-year-tile:focus-visible {
+  outline: 2px solid var(--verso-accent);
+  outline-offset: 2px;
+}
+.verso-year-tile-cover {
+  flex-shrink: 0;
+}
+.verso-year-tile-text {
+  min-width: 0;
+}
+.verso-year-tile-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 0.9em;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.verso-year-tile-meta {
+  margin-top: 2px;
+  font-size: 0.75em;
+  color: var(--verso-muted);
+}
+.verso-year-show-all {
+  margin-top: 10px;
+}
+
+.verso-year-chart {
+  display: flex;
+  gap: 4px;
+  height: 120px;
+}
+.verso-year-month {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.verso-year-bar-area {
+  display: flex;
+  align-items: flex-end;
+  height: calc(100% - 18px);
+  border-bottom: 1px solid var(--verso-line);
+}
+.verso-year-bar {
+  width: 100%;
+  border-radius: 3px 3px 0 0;
+  background-color: var(--verso-accent);
+}
+.verso-year-month-label {
+  height: 18px;
+  line-height: 18px;
+  text-align: center;
+  font-size: 0.75em;
+  color: var(--verso-muted);
+}
+.verso-year-note {
+  margin-top: 6px;
+  font-size: 0.85em;
+  color: var(--verso-muted);
+}
+
+.verso-year-highlights {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.verso-year-highlight {
+  display: grid;
+  grid-template-columns: 9em minmax(0, 1fr);
+  gap: 12px;
+}
+.verso-year-highlight-label {
+  color: var(--verso-muted);
+  font-size: 0.9em;
+}
+
+/* Dashboard, during January: "Your 2026 in reading". */
+.verso-dashboard-look-back {
+  margin: 4px 0 8px;
+}
+
+/* Dashboard: the finished shelf opens the Year tab; the goal pill. */
+.verso-summary-shelf-link {
+  cursor: pointer;
+}
+.verso-summary-shelf-link:focus-visible {
+  outline: 2px solid var(--verso-accent);
+  outline-offset: 2px;
+}
+.verso-goal-pill {
+  align-self: flex-start;
+  margin-top: 6px;
+  padding: 1px 10px;
+  font-size: 0.78em;
+}
+.verso-goal-input {
+  width: 8em;
+  margin-bottom: 8px;
+}
+
+@media (max-width: 480px) {
+  /* Four tabs and the location filter: the filter gets its own line,
+   * above the tabs, so the tabs keep their underline. */
+  .verso-library-tabs {
+    flex-wrap: wrap;
+  }
+  .verso-library-tab {
+    padding: 6px 10px;
+  }
+  .verso-library-filter {
+    flex-basis: 100%;
+    order: -1;
+    margin-left: 0;
+    padding-bottom: 6px;
+  }
+  .verso-year-figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .verso-year-figure:nth-child(3) {
+    border-left: none;
+  }
+  .verso-year-value {
+    font-size: 1.2em;
+  }
+  .verso-year-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .verso-year-tile {
+    padding: 6px 8px 6px 10px;
+  }
+  .verso-year-highlight {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .verso-goal-pill {
+    margin-top: 4px;
+    padding: 0 8px;
+    font-size: 0.7em;
+  }
+}

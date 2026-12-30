@@ -147,10 +147,30 @@ const DEFAULT_SETTINGS = {
   // Where books live (an app, a library loan, print), offered in Add book
   // and Edit book. The reader can add, rename and delete entries in
   // Settings; a book stores the name itself in book.location.
-  locations: ['Kindle', 'Logos', 'Hoopla', 'Libby', 'Library Borrowed', 'Audible', 'Print', 'PDF']
+  locations: ['Kindle', 'Logos', 'Hoopla', 'Libby', 'Library Borrowed', 'Audible', 'Print', 'PDF'],
+
+  // ── Yearly goal (v1.6.1) ────────────────────────────────────
+  // Books to finish each year, by year: { "2027": 24 }. A year with no
+  // entry has no goal. Last year's goal is offered when setting a new one.
+  yearGoals: {}
 };
 
 // ─── Data Helpers ────────────────────────────────────────────────────────────
+
+// Verso's data from a saved copy, with the defaults filled in. Every list
+// and object comes as its own copy (v1.6.1): Object.assign alone handed
+// out DEFAULT_SETTINGS' own arrays and objects when a key was missing (a
+// brand-new install, or an older copy merged in from another device), so
+// adding a book or turning a reading day off changed the defaults too.
+function versoWithDefaults(raw) {
+  const out = Object.assign({}, DEFAULT_SETTINGS, raw || {});
+  Object.keys(DEFAULT_SETTINGS).forEach(key => {
+    const v = out[key];
+    if (v !== DEFAULT_SETTINGS[key] || v === null || typeof v !== 'object') return;
+    out[key] = Array.isArray(v) ? v.map(x => (x && typeof x === 'object' ? { ...x } : x)) : { ...v };
+  });
+  return out;
+}
 
 function generateId() {
   return Date.now().toString(36) + Math.random().toString(36).substr(2, 5);
@@ -2062,6 +2082,29 @@ class VersoPlugin extends Plugin {
       }
     });
 
+    this.app.workspace.onLayoutReady(() => this.dashboardOnStartup());
+  }
+
+  // A Verso tab always opens on the dashboard (v1.6.1). Obsidian reopens
+  // a tab on the page it last saved, which on a phone was often the
+  // Library or a book page, even when the reader had gone back to the
+  // dashboard (the user, 2026-12-30). Runs once, when Obsidian starts or
+  // Verso is turned on; afterwards nothing changes. Which tab has focus
+  // isn't changed. Uses getViewState, which also works for tabs Obsidian
+  // hasn't drawn yet. If a dashboard tab is already open (e.g. beside a
+  // Library tab on a desktop), nothing changes; otherwise only the first
+  // Library or book tab becomes the dashboard.
+  async dashboardOnStartup() {
+    const { workspace } = this.app;
+    if (workspace.getLeavesOfType(VIEW_TYPE_VERSO_DASHBOARD).length > 0) return;
+    const leaf = [VIEW_TYPE_VERSO_LIBRARY, VIEW_TYPE_VERSO_BOOK]
+      .flatMap(type => workspace.getLeavesOfType(type))[0];
+    if (!leaf) return;
+    try {
+      await leaf.setViewState({ type: VIEW_TYPE_VERSO_DASHBOARD });
+    } catch (e) {
+      console.error('Verso: could not open the dashboard on startup.', e);
+    }
   }
 
   onunload() {
@@ -2184,9 +2227,9 @@ class VersoPlugin extends Plugin {
 
   // Open the Library view in a new tab, or reveal/reuse an existing one.
   // Same-tab swap pattern as activateBookView/activateDashboardView.
-  async activateLibraryView(activeTab) {
+  async activateLibraryView(activeTab, extraState) {
     const { workspace } = this.app;
-    const state = activeTab ? { activeTab } : undefined;
+    const state = activeTab ? { activeTab, ...(extraState || {}) } : undefined;
 
     const active = this.getActiveLeaf();
     if (active && this.isVersoLeaf(active)) {
@@ -2211,7 +2254,16 @@ class VersoPlugin extends Plugin {
   }
 
   async loadSettings() {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    this.applyLoadedData(await this.loadData());
+    await this.rememberDataMtime();
+  }
+
+  // Takes data.json's contents as Verso's data: defaults, migrations, and
+  // the sync snapshot. Synchronous on purpose (v1.6.1): reloadFromDisk
+  // checks that no save started while it read the file and then calls
+  // this, with nothing in between where a tap could change the old data.
+  applyLoadedData(raw) {
+    this.settings = versoWithDefaults(raw);
 
     // Migration: a book can reach 'complete' status while still carrying
     // leftover 'missed' or 'upcoming' chunks (see checkBookCompletion).
@@ -2261,7 +2313,6 @@ class VersoPlugin extends Plugin {
       this.settings.deletedIds = {};
     }
     this.syncSnapshot = versoSnapshot(this.settings);
-    await this.rememberDataMtime();
   }
 
   async saveSettings() {
@@ -2269,6 +2320,9 @@ class VersoPlugin extends Plugin {
     // but lastDataMtime hasn't caught up, so the external check would
     // mistake it for a sync write. saveDepth tells it to wait.
     this.saveDepth = (this.saveDepth || 0) + 1;
+    // Counts every save, so reloadFromDisk can tell one started while it
+    // was reading the file. (v1.6.1)
+    this.saveCount = (this.saveCount || 0) + 1;
     try {
       versoStampChanges(this.settings, this.syncSnapshot, new Date().toISOString());
       const merged = await this.mergeDiskBeforeSave();
@@ -2324,7 +2378,7 @@ class VersoPlugin extends Plugin {
       console.error('Verso: could not read data.json to merge before saving.', e);
       return false;
     }
-    this.settings = versoMergeData(this.settings, Object.assign({}, DEFAULT_SETTINGS, disk));
+    this.settings = versoMergeData(this.settings, versoWithDefaults(disk));
     this.recalculateActiveBooksInMemory();
     return true;
   }
@@ -2365,7 +2419,7 @@ class VersoPlugin extends Plugin {
         console.error(`Verso: could not read ${file}; leaving it in place.`, e);
         continue;
       }
-      this.settings = versoMergeData(this.settings, Object.assign({}, DEFAULT_SETTINGS, copy));
+      this.settings = versoMergeData(this.settings, versoWithDefaults(copy));
       mergedAny = true;
       try {
         if (!(await adapter.exists(archiveDir))) await adapter.mkdir(archiveDir);
@@ -2432,11 +2486,38 @@ class VersoPlugin extends Plugin {
   // today, and redraw every open view. Bringing them up to today doesn't
   // write the file back (v1.4.4), so receiving another device's copy no
   // longer sends a changed copy straight back to it.
+  //
+  // Lost readings (v1.6.1): this used to reload with loadSettings, which
+  // swapped in the file's contents only after the read finished. A reading
+  // ticked during the read (e.g. opening the phone and tapping straight
+  // away, just as the other device's copy arrived) was saved to the file,
+  // but then the copy read before the tick replaced it in memory, and the
+  // next save wrote the file without it. Now the file is read first; if a
+  // save started meanwhile, the reload stands down (that save already
+  // merged the file's new contents in, see mergeDiskBeforeSave); otherwise
+  // the contents are taken in one synchronous step. Returns true if it
+  // reloaded.
   async reloadFromDisk() {
-    await this.loadSettings();
-    await this.rememberDataMtime();
+    const adapter = this.app.vault.adapter;
+    const path = this.dataFilePath();
+    const savesBefore = this.saveCount || 0;
+    let stat, raw;
+    try {
+      stat = await adapter.stat(path);
+      if (!stat) return false;
+      raw = JSON.parse(await adapter.read(path));
+    } catch (e) {
+      console.error('Verso: could not read data.json from another device.', e);
+      return false;
+    }
+    if (this.saveDepth > 0 || (this.saveCount || 0) !== savesBefore) return false;
+    this.applyLoadedData(raw);
+    // The time from before the read: if the file changed again while it
+    // was read, the next check sees a newer time and reads it again.
+    this.lastDataMtime = stat.mtime;
     await this.recalculateAllBooks();
     this.refreshAllViews();
+    return true;
   }
 
   // ── Book locations (v1.5.0) ─────────────────────────────────
@@ -2479,6 +2560,22 @@ class VersoPlugin extends Plugin {
     this.settings.locations = this.settings.locations.map(l => (l === oldName ? trimmed : l));
     this.settings.books = this.settings.books.map(b =>
       (b.location === oldName ? { ...b, location: trimmed } : b));
+    await this.saveSettings();
+    this.refreshAllViews();
+    return true;
+  }
+
+  // Move a location one place up (-1) or down (+1) in the list, which sets
+  // its order in the Location dropdown and the Library filter. Books are
+  // unchanged. Returns false at either end or for an unknown name. (v1.6.1)
+  async moveLocation(name, delta) {
+    const list = this.settings.locations;
+    const from = list.indexOf(name);
+    const to = from + delta;
+    if (from === -1 || to < 0 || to >= list.length) return false;
+    const next = [...list];
+    [next[from], next[to]] = [next[to], next[from]];
+    this.settings.locations = next;
     await this.saveSettings();
     this.refreshAllViews();
     return true;
@@ -3066,6 +3163,17 @@ class VersoPlugin extends Plugin {
     this.refreshAllViews();
   }
 
+  // Sets (n > 0) or clears (null) the goal for a year. (v1.6.1)
+  async setYearGoal(year, n) {
+    const goals = { ...(this.settings.yearGoals || {}) };
+    const value = Math.floor(Number(n));
+    if (value > 0) goals[String(year)] = value;
+    else delete goals[String(year)];
+    this.settings.yearGoals = goals;
+    await this.saveSettings();
+    this.refreshAllViews();
+  }
+
   // Find covers (v1.6.0): saves the chosen matches' cover pictures in one
   // save. Skips a book that got a cover meanwhile. Returns how many.
   async addFoundCovers(matches) {
@@ -3606,6 +3714,21 @@ async markChunkComplete(chunkId, actualEnd = null) {
 // book progress (status badges + progress bars). Empty state shown when no
 // books exist yet. Weekly and monthly views are future work.
 
+// Which group a dashboard card sorts into by today's reading (v1.6.1):
+//   0  reading still to do today (and off-pace books, which need a new
+//      finish date and so stay near the top)
+//   1  nothing scheduled today (a day off, or not a reading day)
+//   2  today's reading all done
+//   3  not started yet, or paused
+// todaysChunks: today's upcoming and complete readings of active books.
+function versoDashboardTodayGroup(status, bookId, todaysChunks) {
+  if (status === 'not-started' || status === 'paused') return 3;
+  if (status === 'off-pace') return 0;
+  const todays = todaysChunks.filter(c => c.bookId === bookId);
+  if (todays.some(c => c.status !== 'complete')) return 0;
+  return todays.length > 0 ? 2 : 1;
+}
+
 const VIEW_TYPE_VERSO_DASHBOARD = 'verso-dashboard-view';
 
 class VersoDashboardView extends ItemView {
@@ -3732,6 +3855,18 @@ class VersoDashboardView extends ItemView {
     });
     [addBookLink, daysOffLink, libraryLink].forEach(versoMakeLinkAccessible);
 
+    // During January, a way back to last year's stats. (v1.6.1)
+    const lookBack = versoLookBackYear(this.plugin.settings);
+    if (lookBack) {
+      const row = container.createDiv({ cls: 'verso-dashboard-look-back' });
+      const link = row.createEl('a', { text: `Your ${lookBack} in reading →`, cls: 'verso-pill' });
+      link.addEventListener('click', e => {
+        e.preventDefault();
+        this.plugin.activateLibraryView('year', { year: lookBack });
+      });
+      versoMakeLinkAccessible(link);
+    }
+
     // Upcoming days off stay in view so they aren't forgotten. (v1.4.0)
     const upcoming = this.plugin.upcomingDaysOff(null);
     if (upcoming.length) {
@@ -3782,7 +3917,17 @@ class VersoDashboardView extends ItemView {
       .map(book => ({ book, progress: this.plugin.getBookProgress(book.id) }))
       .filter(entry => entry.progress);
 
+    // Today's state comes first (v1.6.1): books with reading still to do
+    // today, then books with nothing scheduled today, then books done for
+    // today, then not-started and paused books. Ticking a reading redraws
+    // the cards, so a finished book drops down straight away, as in the
+    // Today sidebar. Within each group, the status order below.
     booksWithProgress.sort((a, b) => {
+      const todayDiff =
+        versoDashboardTodayGroup(a.progress.status, a.book.id, todaysChunks) -
+        versoDashboardTodayGroup(b.progress.status, b.book.id, todaysChunks);
+      if (todayDiff !== 0) return todayDiff;
+
       const priorityDiff =
         VersoDashboardView.STATUS_PRIORITY[a.progress.status] -
         VersoDashboardView.STATUS_PRIORITY[b.progress.status];
@@ -3990,11 +4135,36 @@ class VersoDashboardView extends ItemView {
       spine.setAttribute('title', b.title);
     });
     const n = stats.finishedThisYear.length;
-    finished.createDiv({
-      text: n === 0 ? `None finished yet in ${stats.year}` : `${n} finished in ${stats.year}`,
-      cls: 'verso-summary-label'
+    const goals = this.plugin.settings.yearGoals || {};
+    const goal = Number(goals[stats.year]) > 0 ? Number(goals[stats.year]) : null;
+    const lastGoal = Number(goals[stats.year - 1]) > 0 ? Number(goals[stats.year - 1]) : null;
+    let label;
+    if (goal) label = `${n} of ${goal} finished in ${stats.year}`;
+    else label = n === 0 ? `None finished yet in ${stats.year}` : `${n} finished in ${stats.year}`;
+    finished.createDiv({ text: label, cls: 'verso-summary-label' });
+    if (goal && n >= goal) finished.createDiv({ text: 'goal met', cls: 'verso-summary-sub' });
+    else if (n > SHELF_MAX) finished.createDiv({ text: `showing the latest ${SHELF_MAX}`, cls: 'verso-summary-sub' });
+
+    // The shelf opens Your year in reading. (v1.6.1)
+    shelf.addClass('verso-summary-shelf-link');
+    shelf.setAttribute('role', 'link');
+    shelf.setAttribute('tabindex', '0');
+    shelf.setAttribute('aria-label', `Your year in reading, ${stats.year}`);
+    const openYear = () => this.plugin.activateLibraryView('year');
+    shelf.addEventListener('click', openYear);
+    shelf.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openYear(); } });
+
+    // The goal pill, separate from the shelf. In a new year with no goal
+    // yet, it asks for this year's, offering last year's number. (v1.6.1)
+    const pillText = goal ? 'Goal' : lastGoal ? `Set ${stats.year} goal` : 'Set a goal';
+    // The regular outlined pill, so it reads as something to click (the
+    // quiet style looked like a label under the shelf). (v1.6.1)
+    const pill = finished.createEl('a', { text: pillText, cls: 'verso-pill verso-goal-pill' });
+    pill.addEventListener('click', e => {
+      e.preventDefault();
+      new VersoGoalModal(this.app, this.plugin, String(stats.year), goal, lastGoal).open();
     });
-    if (n > SHELF_MAX) finished.createDiv({ text: `showing the latest ${SHELF_MAX}`, cls: 'verso-summary-sub' });
+    versoMakeLinkAccessible(pill);
   }
 
   // Re-render the stat cards and book cards after a chunk's completion
@@ -4919,12 +5089,276 @@ class VersoBookView extends ItemView {
 // Shell only for now: tab structure + basic lists. Reorder, the Activate
 // modal, and the Delete action land in later steps.
 
+// ─── Your year in reading (v1.6.1) ──────────────────────────────────────────
+//
+// Everything comes from what Verso already stores. Pages read are counted
+// from completed readings of books that still exist, not from sessions:
+// sessions of books deleted before v1.3.2 were never removed and would
+// count pages from books that are gone. Dates are stored as UTC times, so
+// each is turned into the reader's own calendar day first (a reading at
+// 9 pm on Dec 31 belongs to that year, not the next).
+
+// The local 'YYYY-MM-DD' day of a stored ISO time, or '' for none.
+function versoLocalDayOf(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return isNaN(d) ? '' : versoLocalDateString(d);
+}
+
+// The label for an archived book's reason: the typed text when there is
+// some, else the category's label, else ''.
+function versoArchiveReasonText(book) {
+  if (book.archiveReason) return book.archiveReason;
+  const cat = ARCHIVE_REASON_CATEGORIES.find(c => c.key === book.archiveReasonCategory);
+  return cat && cat.key !== 'other' ? cat.label : '';
+}
+
+// Years with anything to look back on (a reading, a finished book or a
+// book set aside), plus this year, newest first.
+function versoYearsWithReading(settings, now = new Date()) {
+  const years = new Set([String(now.getFullYear())]);
+  const bookIds = new Set((settings.books || []).map(b => b.id));
+  (settings.chunks || []).forEach(c => {
+    if (c.status === 'complete' && bookIds.has(c.bookId)) {
+      const day = versoLocalDayOf(c.dateCompleted);
+      if (day) years.add(day.slice(0, 4));
+    }
+  });
+  (settings.books || []).forEach(b => {
+    if (versoIsFinishedBook(b)) { const day = versoLocalDayOf(b.dateCompleted); if (day) years.add(day.slice(0, 4)); }
+    if (b.status === 'archived') { const day = versoLocalDayOf(b.archivedDate); if (day) years.add(day.slice(0, 4)); }
+  });
+  return [...years].sort().reverse();
+}
+
+// The year's figures. year: 'YYYY' (a number works too).
+function versoYearStats(settings, year) {
+  const Y = String(year);
+  const books = settings.books || [];
+  const bookById = new Map(books.map(b => [b.id, b]));
+  const inYear = iso => versoLocalDayOf(iso).slice(0, 4) === Y;
+
+  // Finished books, in the order they were finished.
+  const finished = books
+    .filter(b => versoIsFinishedBook(b) && inYear(b.dateCompleted))
+    .sort((a, b) => (a.dateCompleted < b.dateCompleted ? -1 : a.dateCompleted > b.dateCompleted ? 1 : 0));
+
+  // Completed readings of books that still exist, any status.
+  const readings = (settings.chunks || []).filter(c =>
+    c.status === 'complete' && bookById.has(c.bookId) && inYear(c.dateCompleted));
+  const size = c => Math.max(0, c.pagesEnd - c.pagesStart + 1);
+  const pagesRead = readings.reduce((n, c) => n + size(c), 0);
+  const byMonth = new Array(12).fill(0);
+  readings.forEach(c => { byMonth[Number(versoLocalDayOf(c.dateCompleted).slice(5, 7)) - 1] += size(c); });
+  const setAsidePages = readings
+    .filter(c => { const b = bookById.get(c.bookId); return b.status === 'archived' && b.statusBeforeArchive !== 'complete'; })
+    .reduce((n, c) => n + size(c), 0);
+
+  // Reading days, and the longest run of them in a row.
+  const days = [...new Set(readings.map(c => versoLocalDayOf(c.dateCompleted)))].sort();
+  let streak = 0, streakEnd = null, run = 0, prev = null;
+  days.forEach(day => {
+    const next = prev ? versoParseLocalDate(prev) : null;
+    if (next) next.setDate(next.getDate() + 1);
+    run = next && versoLocalDateString(next) === day ? run + 1 : 1;
+    if (run > streak) { streak = run; streakEnd = day; }
+    prev = day;
+  });
+
+  // Longest, shortest and average finished book.
+  const longest = finished.reduce((best, b) => (!best || (b.totalPages || 0) > (best.totalPages || 0) ? b : best), null);
+  const shortest = finished.length > 1
+    ? finished.reduce((best, b) => ((b.totalPages || 0) < (best.totalPages || 0) ? b : best))
+    : null;
+  const averageLength = finished.length ? Math.round(finished.reduce((n, b) => n + (b.totalPages || 0), 0) / finished.length) : 0;
+  const pagesPerDay = days.length ? Math.round(pagesRead / days.length) : 0;
+
+  // Typical days from start to finish: the middle value, so one quick
+  // catch-up or one long gap doesn't pull it. (v1.6.1)
+  const spans = finished
+    .filter(b => b.startDate)
+    .map(b => Math.round((versoParseLocalDate(versoLocalDayOf(b.dateCompleted)) - versoParseLocalDate(b.startDate)) / 86400000) + 1)
+    .filter(n => n > 0)
+    .sort((a, b) => a - b);
+  const typicalDays = spans.length
+    ? (spans.length % 2 ? spans[(spans.length - 1) / 2] : Math.round((spans[spans.length / 2 - 1] + spans[spans.length / 2]) / 2))
+    : 0;
+
+  // The day of the week with the most pages read.
+  const perWeekday = new Array(7).fill(0);
+  readings.forEach(c => { perWeekday[versoParseLocalDate(versoLocalDayOf(c.dateCompleted)).getDay()] += size(c); });
+  const bestWeekdayPages = Math.max(...perWeekday);
+  const topWeekday = bestWeekdayPages > 0 ? perWeekday.indexOf(bestWeekdayPages) : null;
+
+  // Finished books per list (collection), most first. Empty when no
+  // finished book is on a list.
+  const listCounts = new Map();
+  finished.forEach(b => {
+    const coll = (settings.collections || []).find(c => c.id === b.collectionId);
+    const name = coll ? coll.name : '';
+    listCounts.set(name, (listCounts.get(name) || 0) + 1);
+  });
+  const byList = [...listCounts].some(([name]) => name)
+    ? [...listCounts].map(([name, n]) => ({ name: name || 'No list', n })).sort((a, b) => b.n - a.n)
+    : [];
+
+  // Readings against the plan: past the planned page, short of it, or as
+  // planned; and extra sittings (logged beyond the schedule).
+  const scheduled = readings.filter(c => !c.extra);
+  const plan = {
+    ahead: scheduled.filter(c => c.scheduledPagesEnd && c.pagesEnd > c.scheduledPagesEnd).length,
+    short: scheduled.filter(c => c.scheduledPagesEnd && c.pagesEnd < c.scheduledPagesEnd).length,
+    asPlanned: scheduled.filter(c => !c.scheduledPagesEnd || c.pagesEnd === c.scheduledPagesEnd).length,
+    extra: readings.length - scheduled.length
+  };
+
+  // Days off taken this year, up to today: days in an all-books range,
+  // and days in a book's own range while that book was being read (from
+  // its start to when it was finished or set aside). (v1.6.1)
+  const today = versoToday();
+  const offDays = new Set();
+  let breaks = 0;
+  const addRange = (r, from, until) => {
+    if (!r || !r.start || !r.end) return;
+    let start = r.start > Y + '-01-01' ? r.start : Y + '-01-01';
+    if (from && from > start) start = from;
+    let end = r.end < Y + '-12-31' ? r.end : Y + '-12-31';
+    if (end > today) end = today;
+    if (until && until < end) end = until;
+    if (start > end) return;
+    breaks++;
+    const d = versoParseLocalDate(start);
+    while (versoLocalDateString(d) <= end) {
+      offDays.add(versoLocalDateString(d));
+      d.setDate(d.getDate() + 1);
+    }
+  };
+  (settings.daysOff || []).forEach(r => addRange(r, null, null));
+  books.forEach(b => {
+    if (!b.startDate || b.status === 'planned') return;
+    const endedIso = b.status === 'archived' ? b.archivedDate : (versoIsFinishedBook(b) ? b.dateCompleted : null);
+    let until = null;
+    if (endedIso) {
+      const ended = versoParseLocalDate(versoLocalDayOf(endedIso));
+      ended.setDate(ended.getDate() - 1);
+      until = versoLocalDateString(ended);
+    }
+    (b.daysOff || []).forEach(r => addRange(r, b.startDate, until));
+  });
+
+  // The location of the most books read from this year (ties share it).
+  const perLocation = new Map();
+  new Set(readings.map(c => c.bookId)).forEach(id => {
+    const where = bookById.get(id).location;
+    if (where) perLocation.set(where, (perLocation.get(where) || 0) + 1);
+  });
+  const most = Math.max(0, ...perLocation.values());
+  const topLocations = most > 0 ? [...perLocation].filter(([, n]) => n === most).map(([name]) => name) : [];
+
+  // On time: finished on or before the finish date first planned.
+  const timed = finished.filter(b => b.originalTargetFinishDate);
+  const late = timed.filter(b => versoLocalDayOf(b.dateCompleted) > b.originalTargetFinishDate);
+
+  // Books set aside this year (archived without being finished).
+  const setAside = books
+    .filter(b => b.status === 'archived' && b.statusBeforeArchive !== 'complete' && inYear(b.archivedDate))
+    .sort((a, b) => (a.archivedDate < b.archivedDate ? -1 : 1));
+
+  const goals = settings.yearGoals || {};
+  return {
+    year: Y,
+    finished,
+    pagesRead,
+    setAsidePages,
+    byMonth,
+    readingDays: days.length,
+    streak,
+    streakEnd,
+    longest,
+    shortest,
+    averageLength,
+    pagesPerDay,
+    typicalDays,
+    topWeekday,
+    topWeekdayPages: bestWeekdayPages,
+    byList,
+    plan,
+    daysOff: { days: offDays.size, breaks },
+    topLocations,
+    topLocationBooks: most,
+    onTime: timed.length - late.length,
+    timed: timed.length,
+    late,
+    setAside,
+    goal: Number(goals[Y]) > 0 ? Number(goals[Y]) : null
+  };
+}
+
+// The year the Stats tab opens on (v1.6.1): last year throughout
+// January, when there's anything from it to look back on, otherwise this
+// year. years: from versoYearsWithReading. now: for tests.
+function versoDefaultStatsYear(years, now = new Date()) {
+  const thisYear = String(now.getFullYear());
+  const lastYear = String(now.getFullYear() - 1);
+  return now.getMonth() === 0 && years.includes(lastYear) ? lastYear : thisYear;
+}
+
+// "Your 2026 in reading" on the dashboard: last year, during January,
+// when there's anything from it; else null. (v1.6.1)
+function versoLookBackYear(settings, now = new Date()) {
+  if (now.getMonth() !== 0) return null;
+  const lastYear = String(now.getFullYear() - 1);
+  return versoYearsWithReading(settings, now).includes(lastYear) ? lastYear : null;
+}
+
+// How many finished or set-aside books the Year tab shows before "Show
+// all". (v1.6.1)
+const VERSO_YEAR_SHOWN = 12;
+
+// Draws the first VERSO_YEAR_SHOWN items with draw(item), and a "Show all
+// N" button after them that draws the rest. (v1.6.1)
+function versoShowSome(container, items, draw) {
+  items.slice(0, VERSO_YEAR_SHOWN).forEach(draw);
+  if (items.length <= VERSO_YEAR_SHOWN) return;
+  const btn = container.createEl('button', { text: `Show all ${items.length}`, cls: 'verso-pill verso-year-show-all' });
+  btn.addEventListener('click', () => {
+    btn.remove();
+    items.slice(VERSO_YEAR_SHOWN).forEach(draw);
+  });
+}
+
+// A typed goal: a whole number of books from 1 up, or null. (v1.6.1)
+function versoParseGoal(text) {
+  const t = String(text == null ? '' : text).trim();
+  if (t === '') return null;
+  const n = Number(t);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+// The note under books finished in Stats (v1.6.1): "goal met"; for this
+// year, "18 to go"; for a past year, "2 short of your goal"; '' with no
+// goal. now: for tests.
+function versoGoalNote(finishedCount, goal, year, now = new Date()) {
+  if (!goal) return '';
+  if (finishedCount >= goal) return 'goal met';
+  const left = goal - finishedCount;
+  return Number(year) < now.getFullYear() ? `${left} short of your goal` : `${left} to go`;
+}
+
+// The yearly goal line, e.g. "6 of 24", "24 of 24 · goal met". (v1.6.1)
+function versoGoalText(finishedCount, goal) {
+  if (!goal) return String(finishedCount);
+  return `${finishedCount} of ${goal}${finishedCount >= goal ? ' · goal met' : ''}`;
+}
+
 const VIEW_TYPE_VERSO_LIBRARY = 'verso-library-view';
 
 const LIBRARY_TABS = [
   { key: 'planned', label: 'Planned' },
   { key: 'completed', label: 'Completed' },
-  { key: 'archived', label: 'Archived' }
+  { key: 'archived', label: 'Archived' },
+  // "Stats": your year in reading (v1.6.1). Key kept as 'year'.
+  { key: 'year', label: 'Stats' }
 ];
 
 // Archive reasons. A single flat list for every book regardless of
@@ -4944,6 +5378,8 @@ class VersoLibraryView extends ItemView {
     this.plugin = plugin;
     this.activeTab = 'planned';
     this.locationFilter = '';
+    // The year shown in the Year tab, 'YYYY'; null for this year. (v1.6.1)
+    this.year = null;
   }
 
   getViewType() {
@@ -4963,12 +5399,18 @@ class VersoLibraryView extends ItemView {
       this.activeTab = state.activeTab;
     }
     if (state && typeof state.locationFilter === 'string') this.locationFilter = state.locationFilter;
+    if (state && state.year !== undefined) {
+      // The default year is stored as null, so it moves on by itself
+      // (e.g. the dashboard's January link to last year). (v1.6.1)
+      const y = state.year ? String(state.year) : null;
+      this.year = y && y !== versoDefaultStatsYear(versoYearsWithReading(this.plugin.settings)) ? y : null;
+    }
     this.render();
     return super.setState(state, result);
   }
 
   getState() {
-    return { activeTab: this.activeTab, locationFilter: this.locationFilter || '' };
+    return { activeTab: this.activeTab, locationFilter: this.locationFilter || '', year: this.year || null };
   }
 
   async onOpen() {
@@ -5109,6 +5551,8 @@ class VersoLibraryView extends ItemView {
   // The filter sits at the end of the tab bar. Shown once a Library book
   // has a location.
   renderLocationFilter(tabBar) {
+    // The Year tab counts everything read that year, wherever. (v1.6.1)
+    if (this.activeTab === 'year') return;
     const names = this.libraryLocations();
     if (names.length === 0) return;
     const row = tabBar.createDiv({ cls: 'verso-library-filter' });
@@ -5146,6 +5590,9 @@ class VersoLibraryView extends ItemView {
         break;
       case 'completed':
         this.renderCompletedTab(this.tabBody);
+        break;
+      case 'year':
+        this.renderYearTab(this.tabBody);
         break;
       case 'archived':
         this.renderArchivedTab(this.tabBody);
@@ -5240,9 +5687,22 @@ class VersoLibraryView extends ItemView {
       return bDate.localeCompare(aDate);
     });
 
-    const list = container.createDiv({ cls: 'verso-library-list' });
-
+    // Grouped by the year finished, newest first, with a count each.
+    // Books with no finish date come last. (v1.6.1)
+    const yearOf = b => versoLocalDayOf(b.dateCompleted).slice(0, 4) || 'No date';
+    let list = null;
+    let currentYear = null;
     sorted.forEach(book => {
+      const year = yearOf(book);
+      if (year !== currentYear) {
+        currentYear = year;
+        const count = sorted.filter(b => yearOf(b) === year).length;
+        const heading = container.createDiv({ cls: 'verso-library-year-heading' });
+        heading.createSpan({ text: year, cls: 'verso-library-year' });
+        heading.createSpan({ text: `${count} book${count === 1 ? '' : 's'}`, cls: 'verso-library-year-count' });
+        list = container.createDiv({ cls: 'verso-library-list' });
+      }
+
       const row = list.createDiv({ cls: 'verso-library-row verso-library-row-clickable' });
       row.addEventListener('click', () => {
         this.plugin.activateBookView(book.id, 'library', this.activeTab);
@@ -5267,6 +5727,163 @@ class VersoLibraryView extends ItemView {
       }
       versoAddLocationTag(info.createDiv({ text: meta.join(' · '), cls: 'verso-library-meta' }), book);
     });
+  }
+
+  // ── Year tab: your year in reading (v1.6.1) ────────────────────
+
+  renderYearTab(container) {
+    const settings = this.plugin.settings;
+    const years = versoYearsWithReading(settings);
+    // null: the default year (last year during January). (v1.6.1)
+    const defaultYear = versoDefaultStatsYear(years);
+    const year = this.year && years.includes(this.year) ? this.year : defaultYear;
+    const st = versoYearStats(settings, year);
+
+    const top = container.createDiv({ cls: 'verso-year-top' });
+    top.createEl('h3', { text: 'Your year in reading', cls: 'verso-year-title verso-title-heading' });
+    const select = top.createEl('select', { cls: 'verso-input verso-year-select', attr: { 'aria-label': 'Year' } });
+    years.forEach(y => select.createEl('option', { text: y, value: y }));
+    select.value = year;
+    select.addEventListener('change', () => {
+      this.year = select.value === defaultYear ? null : select.value;
+      this.renderActiveTab();
+    });
+
+    if (st.pagesRead === 0 && st.finished.length === 0 && st.setAside.length === 0) {
+      const text = st.goal
+        ? `Nothing read in ${year} yet. Your goal: ${st.goal} book${st.goal === 1 ? '' : 's'}.`
+        : `Nothing read in ${year} yet.`;
+      container.createEl('p', { text, cls: 'verso-step-placeholder' });
+      return;
+    }
+
+    // The four figures.
+    const figures = container.createDiv({ cls: 'verso-year-figures' });
+    const figure = (value, label, sub) => {
+      const el = figures.createDiv({ cls: 'verso-year-figure' });
+      el.createDiv({ text: value, cls: 'verso-year-value' });
+      el.createDiv({ text: label, cls: 'verso-year-label' });
+      if (sub) el.createDiv({ text: sub, cls: 'verso-year-sub' });
+    };
+    const n = st.finished.length;
+    figure(st.goal ? `${n} of ${st.goal}` : String(n),
+      n === 1 && !st.goal ? 'book finished' : 'books finished',
+      versoGoalNote(n, st.goal, st.year));
+    figure(st.pagesRead.toLocaleString(), st.pagesRead === 1 ? 'page read' : 'pages read',
+      st.setAsidePages ? `${st.setAsidePages.toLocaleString()} from books set aside` : '');
+    figure(String(st.readingDays), st.readingDays === 1 ? 'reading day' : 'reading days',
+      st.pagesPerDay ? `about ${st.pagesPerDay} page${st.pagesPerDay === 1 ? '' : 's'} a day` : '');
+    figure(String(st.streak), st.streak === 1 ? 'day in a row' : 'days in a row',
+      st.streakEnd ? `longest run, ending ${versoFormatDate(st.streakEnd)}` : '');
+
+    // Finished books as tiles, newest first: the title (a shelf of
+    // covers said nothing without cover pictures, e.g. on a phone that
+    // doesn't sync them), the finish date and pages. Tiles keep a long
+    // year short; past VERSO_YEAR_SHOWN, "Show all" reveals the rest.
+    if (n > 0) {
+      container.createEl('h3', { text: `Finished (${n})`, cls: 'verso-section-heading' });
+      const grid = container.createDiv({ cls: 'verso-year-tiles' });
+      versoShowSome(container, [...st.finished].reverse(), book => {
+        const tile = grid.createDiv({ cls: 'verso-year-tile', attr: { role: 'link', tabindex: '0', title: book.title } });
+        versoSetCover(tile, book.coverColor);
+        if (versoCoverSrc(this.app, book)) versoRenderCover(this.app, tile, book, 'row').addClass('verso-year-tile-cover');
+        const text = tile.createDiv({ cls: 'verso-year-tile-text' });
+        text.createDiv({ text: book.title, cls: 'verso-year-tile-title' });
+        const meta = [versoFormatDate(versoLocalDayOf(book.dateCompleted))];
+        if (book.totalPages) meta.push(`${book.totalPages} pages`);
+        text.createDiv({ text: meta.join(' · '), cls: 'verso-year-tile-meta' });
+        const open = () => this.plugin.activateBookView(book.id, 'library', 'year');
+        tile.addEventListener('click', open);
+        tile.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+      });
+    }
+
+    // Pages by month.
+    if (st.pagesRead > 0) {
+      container.createEl('h3', { text: 'Pages by month', cls: 'verso-section-heading' });
+      const chart = container.createDiv({ cls: 'verso-year-chart', attr: { role: 'img' } });
+      const max = Math.max(...st.byMonth);
+      const monthName = i => new Date(2000, i, 1).toLocaleDateString(undefined, { month: 'long' });
+      const described = [];
+      st.byMonth.forEach((pages, i) => {
+        const col = chart.createDiv({ cls: 'verso-year-month', attr: { title: `${monthName(i)}: ${pages.toLocaleString()} pages` } });
+        const bar = col.createDiv({ cls: 'verso-year-bar-area' }).createDiv({ cls: 'verso-year-bar' });
+        bar.style.height = pages > 0 ? `${Math.max(3, Math.round((pages / max) * 100))}%` : '0';
+        col.createDiv({ text: monthName(i).charAt(0), cls: 'verso-year-month-label' });
+        if (pages > 0) described.push(`${monthName(i)} ${pages}`);
+      });
+      chart.setAttribute('aria-label', `Pages read by month: ${described.join(', ')}`);
+      const best = st.byMonth.indexOf(max);
+      container.createDiv({ text: `Most in ${monthName(best)}: ${max.toLocaleString()} pages`, cls: 'verso-year-note' });
+    }
+
+    // Highlights.
+    const lines = [];
+    const pagesText = n => `${n} page${n === 1 ? '' : 's'}`;
+    if (st.longest) lines.push(['Longest book', `${st.longest.title} (${pagesText(st.longest.totalPages)})`]);
+    if (st.shortest) lines.push(['Shortest book', `${st.shortest.title} (${pagesText(st.shortest.totalPages)})`]);
+    if (st.finished.length > 1) lines.push(['Average book', pagesText(st.averageLength)]);
+    if (st.typicalDays) lines.push(['Time to finish', `usually ${st.typicalDays} day${st.typicalDays === 1 ? '' : 's'} from start to finish`]);
+    if (st.topWeekday !== null) {
+      const dayName = new Date(2026, 0, 4 + st.topWeekday).toLocaleDateString(undefined, { weekday: 'long' });
+      lines.push(['Read most on', `${dayName}s (${st.topWeekdayPages.toLocaleString()} pages)`]);
+    }
+    if (st.topLocations.length) {
+      const names = st.topLocations.length > 1
+        ? `${st.topLocations.slice(0, -1).join(', ')} and ${st.topLocations[st.topLocations.length - 1]}`
+        : st.topLocations[0];
+      const each = st.topLocations.length > 1 ? ' each' : '';
+      lines.push(['Read most from', `${names} (${st.topLocationBooks} book${st.topLocationBooks === 1 ? '' : 's'}${each})`]);
+    }
+    if (st.byList.length) lines.push(['By list', st.byList.map(l => `${l.name} ${l.n}`).join(' · ')]);
+    {
+      const p = st.plan;
+      const parts = [];
+      if (p.ahead) parts.push(`${p.ahead} past the planned page`);
+      if (p.short) parts.push(`${p.short} short of it`);
+      if (p.asPlanned) parts.push(`${p.asPlanned} as planned`);
+      if (parts.length) {
+        let text = `Readings: ${parts.join(', ')}`;
+        if (p.extra) text += `. Extra sittings: ${p.extra}`;
+        lines.push(['Against your plan', text]);
+      } else if (p.extra) {
+        lines.push(['Against your plan', `Extra sittings: ${p.extra}`]);
+      }
+    }
+    if (st.daysOff.days) {
+      lines.push(['Days off', `${st.daysOff.days} day${st.daysOff.days === 1 ? '' : 's'}${st.daysOff.breaks > 1 ? ` (${st.daysOff.breaks} breaks)` : ''}`]);
+    }
+    if (st.timed > 0) {
+      let text = `${st.onTime} of ${st.timed} finished by the date first planned`;
+      if (st.late.length) text += `. Late: ${st.late.map(b => b.title).join(', ')}`;
+      lines.push(['On time', text]);
+    }
+    if (lines.length) {
+      container.createEl('h3', { text: 'Highlights', cls: 'verso-section-heading' });
+      const list = container.createDiv({ cls: 'verso-year-highlights' });
+      lines.forEach(([label, text]) => {
+        const row = list.createDiv({ cls: 'verso-year-highlight' });
+        row.createDiv({ text: label, cls: 'verso-year-highlight-label' });
+        row.createDiv({ text, cls: 'verso-year-highlight-text' });
+      });
+    }
+
+    // Books set aside.
+    if (st.setAside.length) {
+      container.createEl('h3', { text: `Set aside (${st.setAside.length})`, cls: 'verso-section-heading' });
+      const list = container.createDiv({ cls: 'verso-library-list' });
+      versoShowSome(container, [...st.setAside].reverse(), book => {
+        const row = list.createDiv({ cls: 'verso-library-row verso-library-row-clickable' });
+        row.addEventListener('click', () => this.plugin.activateBookView(book.id, 'library', 'year'));
+        versoRenderCover(this.app, row, book, 'row').addClass('verso-library-cover');
+        const info = row.createDiv({ cls: 'verso-library-info' });
+        info.createDiv({ text: book.title, cls: 'verso-library-title' });
+        const meta = [`set aside ${versoFormatDate(versoLocalDayOf(book.archivedDate))}`];
+        const reason = versoArchiveReasonText(book);
+        if (reason) meta.push(this.truncateReason(reason));
+        info.createDiv({ text: meta.join(' · '), cls: 'verso-library-meta' });
+      });
+    }
   }
 
   // ── Archived tab ─────────────────────────────────────────────────
@@ -5341,6 +5958,69 @@ class VersoLibraryView extends ItemView {
   }
 }
 
+
+// ─── Yearly goal (v1.6.1) ───────────────────────────────────────────────────
+//
+// Set, change or clear the number of books to finish in a year. Only
+// finished books count (including finished books later archived).
+
+class VersoGoalModal extends VersoModal {
+  constructor(app, plugin, year, goal, lastGoal) {
+    super(app);
+    this.plugin = plugin;
+    this.year = year;
+    this.goal = goal;
+    this.lastGoal = lastGoal;
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.addClass('verso-confirm-modal');
+
+    contentEl.createEl('h3', { text: `Reading goal for ${this.year}` });
+    let body = `How many books do you want to finish in ${this.year}? Only finished books count.`;
+    if (!this.goal && this.lastGoal) body += ` Last year's goal was ${this.lastGoal}.`;
+    contentEl.createEl('p', { text: body, cls: 'verso-confirm-body' });
+
+    const input = contentEl.createEl('input', {
+      type: 'number',
+      cls: 'verso-input verso-goal-input',
+      attr: { min: '1', step: '1', inputmode: 'numeric', 'aria-label': 'Books to finish' }
+    });
+    input.value = String(this.goal || this.lastGoal || '');
+
+    const buttons = contentEl.createDiv({ cls: 'verso-confirm-buttons' });
+    if (this.goal) {
+      const clearBtn = buttons.createEl('button', { text: 'Clear goal', cls: 'verso-btn verso-btn-text verso-goal-clear' });
+      clearBtn.addEventListener('click', async () => {
+        this.close();
+        await this.plugin.setYearGoal(this.year, null);
+      });
+    }
+    const cancelBtn = buttons.createEl('button', { text: 'Cancel', cls: 'verso-btn verso-btn-text' });
+    cancelBtn.addEventListener('click', () => this.close());
+    const saveBtn = buttons.createEl('button', { text: 'Save goal', cls: 'verso-btn verso-btn-primary' });
+
+    const valid = () => versoParseGoal(input.value) !== null;
+    const update = () => { saveBtn.disabled = !valid(); };
+    const save = async () => {
+      const n = versoParseGoal(input.value);
+      if (n === null) return;
+      this.close();
+      await this.plugin.setYearGoal(this.year, n);
+    };
+    input.addEventListener('input', update);
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
+    saveBtn.addEventListener('click', save);
+    update();
+    window.setTimeout(() => input.focus(), 0);
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
+}
 
 // ─── Confirm Modal ───────────────────────────────────────────────────────────
 //
@@ -8286,14 +8966,14 @@ class VersoSettingTab extends PluginSettingTab {
     versoThemeEl(root, 'obsidian');
 
     root.createEl('h2', { text: 'Verso settings' });
-    root.createEl('p', { text: 'Your reading life, scheduled.', cls: 'verso-settings-tagline' });
+    // The version sits here; the About tab that only held it is gone. (v1.6.1)
+    root.createEl('p', { text: `Your reading life, scheduled. · v${this.plugin.manifest.version}`, cls: 'verso-settings-tagline' });
 
     // Tabs (v1.6.0). The open tab is kept while Settings stays open.
     const tabs = [
       { key: 'appearance', label: 'Appearance' },
       { key: 'reading', label: 'Reading' },
-      { key: 'books', label: 'Books' },
-      { key: 'about', label: 'About' }
+      { key: 'books', label: 'Books' }
     ];
     if (!tabs.some(t => t.key === this.activeTab)) this.activeTab = 'appearance';
     const tabBar = root.createDiv({ cls: 'verso-settings-tabs' });
@@ -8464,14 +9144,6 @@ class VersoSettingTab extends PluginSettingTab {
           .onClick(() => new VersoFindCoversModal(this.app, this.plugin).open())
         );
     }
-
-    if (this.activeTab === 'about') {
-      // ─── About ─────────────────────────────────────────────────
-      containerEl.createEl('p', {
-        text: `Verso v${this.plugin.manifest.version} — Your reading life, scheduled.`,
-        cls: 'verso-settings-desc'
-      });
-    }
   }
 
   // Changing the default reading days used to leave every existing schedule
@@ -8484,21 +9156,41 @@ class VersoSettingTab extends PluginSettingTab {
   // 'missed' history. That's an in-between state of the toggles, not a real
   // choice, so wait until at least one day is selected again.
   // Book locations: rename an entry by editing its name (applied when the
-  // field loses focus), delete it with the trash button, or add one at the
-  // end. Renaming or deleting updates the books that use it. (v1.5.0)
+  // field loses focus), move it up or down, delete it with the trash
+  // button, or add one at the end. Renaming or deleting updates the books
+  // that use it. (v1.5.0; moving, v1.6.1)
   renderLocationSettings(containerEl) {
     const plugin = this.plugin;
     containerEl.createEl('h3', { text: 'Book locations' });
     containerEl.createEl('p', {
-      text: 'Where your books are, offered in Add book and Edit book and shown next to your reading. Delete the ones you never use.',
+      text: 'Where your books are, offered in Add book and Edit book and shown next to your reading. Use the arrows to set the order they\'re listed in. Delete the ones you never use.',
       cls: 'verso-settings-desc'
     });
 
-    plugin.settings.locations.forEach(name => {
+    const total = plugin.settings.locations.length;
+    plugin.settings.locations.forEach((name, index) => {
       const count = plugin.booksAtLocation(name).length;
       new Setting(containerEl)
         .setName(name)
         .setDesc(count === 0 ? 'No books' : `${count} book${count === 1 ? '' : 's'}`)
+        .addExtraButton(btn => btn
+          .setIcon('arrow-up')
+          .setTooltip(`Move ${name} up`)
+          .setDisabled(index === 0)
+          .onClick(async () => {
+            if (index === 0) return;
+            await plugin.moveLocation(name, -1);
+            this.display();
+          }))
+        .addExtraButton(btn => btn
+          .setIcon('arrow-down')
+          .setTooltip(`Move ${name} down`)
+          .setDisabled(index === total - 1)
+          .onClick(async () => {
+            if (index === total - 1) return;
+            await plugin.moveLocation(name, 1);
+            this.display();
+          }))
         .addText(text => {
           text.setValue(name);
           text.inputEl.setAttribute('aria-label', `Rename ${name}`);

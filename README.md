@@ -10,16 +10,23 @@ Verso is a reading scheduler for Obsidian that helps you build realistic reading
 
 You add a book, set a target finish date, and tell Verso which days you read. It builds a schedule, tracks your daily chunks, and gives you an honest picture of your progress.
 
-If you fall behind, it doesn't spiral into shame math — it redistributes your remaining pages across your remaining days and tells you what you need to do. If you catch up, it clears the "Behind" badge immediately. No streaks, no points, no coaching.
+If you fall behind, it doesn't spiral into shame math — it redistributes your remaining pages across your remaining days and tells you what you need to do. If you catch up, it clears the "Behind" badge immediately. No streaks to keep alive, no points, no coaching.
 
 ---
 
 ## Features
 
 ### Dashboard
-Your active reading, at a glance. A strip across the top shows the pages you have left today, how many books are on track, and the books you've finished this year as a small shelf of spines. Each book's card reads top to bottom: the book, today's reading in a band tinted from the book's color (check it off right there), and progress toward your finish date. Books are sorted by urgency: off-pace first, then at-risk, then behind, then on-track by due date, then not yet started.
+Your active reading, at a glance. A strip across the top shows the pages you have left today, how many books are on track, and the books you've finished this year as a small shelf of spines; click the shelf to open your year in reading. Each book's card reads top to bottom: the book, today's reading in a band tinted from the book's color (check it off right there), and progress toward your finish date.
+
+Books with reading still to do today come first, most urgent first. Check today's reading off and the book moves down, below the ones you still have to read; books not yet started and paused books come last.
 
 ![Dashboard](images/dashboard.jpg)
+
+### Yearly goal
+Want to read 24 books this year? Click **Set a goal** under the finished shelf on the dashboard. The dashboard then shows "6 of 24 finished", and says so when you've met it (and keeps counting). Change or clear it any time. Only finished books count. In January, Verso offers last year's number for the new year.
+
+![Setting a yearly goal](images/goal.jpg)
 
 
 ### Today sidebar
@@ -34,10 +41,17 @@ Pick how Verso looks in Settings → Verso → Appearance. **Follow Obsidian** (
 Books can show their real covers. If your book notes have a `cover` property — a link to an image in your vault, a path, or a web address — **Fill in from a note…** brings it in with the other details. For books already in Verso, use **Edit book → Cover picture**, or let **Find covers** (Settings → Verso → Books, or the command palette) look for notes with the same title and offer their covers all at once; you tick the ones to add. Covers follow the image if you rename or move it, and a book without one shows its color.
 
 ### Library
-Tabs for your Planned, Completed, and Archived books. Finished books get shelved — literally: their spines line up on a visual bookshelf, sorted by when you finished them. Archived books remember why they were set aside and can be restored whenever you're ready to pick them back up.
+Tabs for your Planned, Completed and Archived books, and your Stats. Completed books are grouped by the year you finished them, newest first, with a count for each year. Archived books remember why they were set aside and can be restored whenever you're ready to pick them back up.
 
 ![Library](images/library.jpg) 
 ![Library](images/library-completed.jpg) 
+
+### Your year in reading
+The Library's **Stats** tab looks back on a year: books finished (against your goal, if you set one), pages read, reading days and your longest run of days in a row; the books you finished; pages read by month; and highlights, such as your longest and shortest book, how long a book usually takes you, the day of the week you read most, where you read most, how your readings went against the plan, and how many books you finished by the date you first planned. Books you set aside are listed with their reasons, and their pages count too. Pick any year you've read in. Throughout January, Stats opens on the year just ended, and the dashboard has a link to it.
+
+Everything comes from what you've already logged. There's nothing extra to keep up, and it's a look back, not a target.
+
+![Your year in reading](images/stats.jpg)
 
 ### Honest scheduling
 When you log what you actually read — more or less than the plan — Verso updates your schedule around reality, not the original numbers. Catch up or fall behind, the math always starts from where you actually are. Backdated start dates, missed days, and catch-up sessions all resolve cleanly.
@@ -68,7 +82,7 @@ Had to return a library loan, or set a book aside with no idea when you'll have 
 Keep book notes in your vault? In Add book, choose **Fill in from a note…** and Verso copies the title, author, page count, location and cover from the note's properties. You pick which property names it reads in Settings.
 
 ### Where the book is
-Give each book a location, such as Kindle, Hoopla, Library Borrowed or Print, and Verso shows it next to today's reading, on the book page, in the Library and in Up next, so you know where to pick it up. Filter the Library by location to see what you have in each place. Manage the list in Settings: add your own, rename them, or delete the ones you never use.
+Give each book a location, such as Kindle, Hoopla, Library Borrowed or Print, and Verso shows it next to today's reading, on the book page, in the Library and in Up next, so you know where to pick it up. Filter the Library by location to see what you have in each place. Manage the list in Settings: add your own, rename them, put them in the order you want, or delete the ones you never use.
 
 ![Book locations in Settings](images/settings-locations.jpg)
 
